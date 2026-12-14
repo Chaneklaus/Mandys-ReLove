@@ -1,0 +1,61 @@
+# Mandy's ReLove
+
+A story-friendly GTA VI mod: Mandy takes Lucia's place, dressed for each scene.
+
+- Mandy's own face, body and facial animation.
+- The voice is still Lucia's: the mod does not change any audio.
+- The outfit each moment of the story calls for: work, formal, sleep, disguises and everyday clothes.
+- Scene outfits change without showing the one before, in most cases.
+
+It is based on [Mandy Love](https://github.com/Cosatal/Mandy-love) by Cosatal.
+
+## DISCLAIMER
+
+- This is a free, unofficial fan project. It is not affiliated with, endorsed by or sponsored by Rockstar Games or Take-Two Interactive. Grand Theft Auto and its characters belong to their owners.
+- It contains no files of the game: no models, textures or audio. It has its own code, the numbers that identify pieces and places the game already has, and a few bytes used only to recognise the supported game version.
+- It does not include, link to or help to obtain the game. You need your own copy.
+- It is for the story mode only. It does not touch online play and gives no advantage over other players.
+- The PowerShell scripts in `tools` are optional helpers from the original authors that generated parts of the source. They are not part of the compiled mod, and you do not need to run them.
+- It is provided as it is, without warranty. Back up your saves and use it at your own risk.
+
+If you own any of the material and have a concern, please open an issue.
+
+## What changed from Mandy Love
+
+- Lucia is built from Mandy's model (`lucia_body = theirs`, on by default). `own` goes back to Lucia's model in Mandy's look. It applies at the next load.
+- Outfits put on by cutscenes are looked up under Lucia's model. With Mandy's model the game did not find them and dropped the change.
+- An outfit the game has already prepared correctly is left as it is. Where one has to be changed, it is made ahead of the scene when possible, so the one before does not show.
+- Copies made for scenes wear what Lucia wears at that moment.
+- Lucia's skin and hair are never left on Mandy. Mandy's own clothes are not mixed into Lucia's outfits.
+- Builds with MinGW as well as MSVC.
+- Removed: the key that took her clothes off, and code for other characters and for patching outfit data in memory, which this build did not use. The mod no longer reads the keyboard.
+
+## Tested with
+
+Only one computer: the Xbox version 1.0.2.1, vodka 0.5.4 and VISE 0.4.0, with an NVIDIA card. On any other game version the mod finds that the code differs and stays off.
+
+## Known limits
+
+- Mandy keeps her own hair, so a wig or hairstyle of Lucia's does not show.
+- With the character's own model, the original author saw missing voice, no melee and a red health bar until a save and load made while playing as that lead. That was with other characters and has not been checked with Mandy. If it happens, use `lucia_body = own`.
+
+## Install
+
+Back up your saves first. Put `mod/mandy-love.asi` in VISE's `plugins` folder. The settings are in `protagonist-swap.ini`, written beside it on the first run.
+
+Before removing the mod, set `mod = off`, save and load once.
+
+## Build
+
+`cargo build --release --locked` (Rust; with the GNU toolchain, MinGW-w64 in the PATH). Rename `target/release/protagonist_swap.dll` to `mandy-love.asi`.
+
+## Licence and credits
+
+GPL-3.0-or-later, see `LICENSE`. You may use, change and share it, with the source and these credits kept.
+
+- [Protagonist Swap Mod](https://github.com/Sweet-Victory/protagonist-swap-mod) by Sweet-Victory: the mod this is based on.
+- [Mandy Love](https://github.com/Cosatal/Mandy-love) by Cosatal: the Mandy-only version.
+- **KLVS and Z-ROX**: the item tables in `src/zrox.rs`, see `NOTICE-Z-ROX.md`.
+- [Modmee Character Editor](https://github.com/Modmee/modmee-character-editor): the way clothes are put on another character.
+- Darner (TrustNo1 and contributors): the hooks in `src/hook.rs`.
+- Menyoo DX12 (joeplenty): the character keys.
