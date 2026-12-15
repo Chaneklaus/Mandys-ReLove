@@ -3,7 +3,8 @@
 A story-friendly GTA VI mod: Mandy takes Lucia's place, dressed for each scene.
 
 - Mandy's own face, body and facial animation.
-- The voice is still Lucia's: the mod does not change any audio.
+- She talks to people and fights as Lucia does. The voice is still Lucia's: the mod does not change any audio.
+- Hairstyles, hair colours and make-up from the salon, the mirror and the story show on Mandy.
 - The outfit each moment of the story calls for: work, formal, sleep, disguises and everyday clothes.
 - Scene outfits change without showing the one before, in most cases.
 
@@ -20,6 +21,11 @@ It is based on [Mandy Love](https://github.com/Cosatal/Mandy-love) by Cosatal.
 
 If you own any of the material and have a concern, please open an issue.
 
+## New in 1.1.0
+
+- Added: support for hairstyles. The ones from the salon, the mirror and the story now show on Mandy, with their hair colours and make-up.
+- Fixed: interactions when playing as Mandy. She can talk to people and fight again.
+
 ## What changed from Mandy Love
 
 - Lucia is built from Mandy's model (`lucia_body = theirs`, on by default). `own` goes back to Lucia's model in Mandy's look. It applies at the next load.
@@ -32,12 +38,11 @@ If you own any of the material and have a concern, please open an issue.
 
 ## Tested with
 
-Only one computer: the Xbox version 1.0.2.1, vodka 0.5.4 and VISE 0.4.0, with an NVIDIA card. On any other game version the mod finds that the code differs and stays off.
+Only one computer: the Xbox version 1.0.2.1, vodka 0.7.3 and VISE 0.4.0, with an NVIDIA card. On any other game version the mod finds that the code differs and stays off.
 
 ## Known limits
 
-- Mandy keeps her own hair, so a wig or hairstyle of Lucia's does not show.
-- With the character's own model, the original author saw missing voice, no melee and a red health bar until a save and load made while playing as that lead. That was with other characters and has not been checked with Mandy. If it happens, use `lucia_body = own`.
+- If something goes wrong with Mandy's model, `lucia_body = own` goes back to Lucia's model in Mandy's look, from the next load.
 
 ## Install
 

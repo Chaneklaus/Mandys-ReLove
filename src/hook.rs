@@ -123,7 +123,7 @@ fn alloc_near(near_to: usize) -> Result<*mut u8, String> {
 }
 
 /// Our code on a fresh page near `near_to`, made executable.
-fn place(near_to: usize, code: &[u8]) -> Result<usize, String> {
+pub fn place(near_to: usize, code: &[u8]) -> Result<usize, String> {
     let page = alloc_near(near_to)?;
     // SAFETY: a fresh writable allocation of ours, 64 KiB.
     unsafe { std::ptr::copy_nonoverlapping(code.as_ptr(), page, code.len()) };
@@ -178,6 +178,15 @@ pub fn hook_entry(entry: usize, prologue: &[u8], before: Before, what: &'static 
     jump.extend(rel32(entry + 5, thunk)?);
     jump.resize(prologue.len(), 0x90);
     Ok(Patch { at: entry, expected: prologue.to_vec(), new: jump, what })
+}
+
+/// The patch that turns the entry `entry` into a jump to `code`, which takes the whole routine's
+/// place (its bytes must be `whole`, at least 5).
+pub fn replace_entry(entry: usize, whole: &[u8], code: &[u8], what: &'static str) -> Result<Patch, String> {
+    let thunk = place(entry, code)?;
+    let mut jump = vec![0xE9];
+    jump.extend(rel32(entry + 5, thunk)?);
+    Ok(Patch { at: entry, expected: whole[..5].to_vec(), new: jump, what })
 }
 
 #[repr(C, align(16))]

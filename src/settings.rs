@@ -72,6 +72,41 @@ static PLACES: AtomicBool = AtomicBool::new(true);
 /// only, while the wardrobe is on (`wears::Lead::clothes_merged`). On unless the file says off.
 static LUCIA_CLOTHES: AtomicBool = AtomicBool::new(true);
 
+/// Lucia's hairstyles, hair colours and make-up (the salon's, the mirror's, the story's) on the
+/// character too (`style`). Off: the character's own. On unless the file says off.
+static LUCIA_HAIR: AtomicBool = AtomicBool::new(true);
+
+/// While Lucia is built from the character's own model, the game takes that model for a lead's
+/// (`known`): what it needs to let her speak. On unless the file says off.
+static LUCIA_KNOWN: AtomicBool = AtomicBool::new(true);
+
+pub fn lucia_known() -> bool {
+    LUCIA_KNOWN.load(Relaxed)
+}
+
+/// More words of Lucia's record that can be lent to the character's, for trials: none unless the
+/// file names them. `+0x128` is the set of face gestures, `+0x11c` default or defaultplayer,
+/// `+0x110`, `+0x114` and `+0x118` hold the name `lucia`, `+0x10c` is not known.
+pub const MORE: [usize; 6] = [0x10c, 0x110, 0x114, 0x118, 0x11c, 0x128];
+static LUCIA_MORE: AtomicUsize = AtomicUsize::new(0);
+
+pub fn lucia_more() -> impl Iterator<Item = usize> {
+    let chosen = LUCIA_MORE.load(Relaxed);
+    MORE.into_iter().enumerate().filter(move |(i, _)| chosen & (1 << i) != 0).map(|(_, off)| off)
+}
+
+fn more_of(text: &str) -> usize {
+    text.split([' ', ',']).filter_map(|w| usize::from_str_radix(w.trim_start_matches("0x"), 16).ok()).filter_map(|off| MORE.iter().position(|m| *m == off)).fold(0, |all, i| all | 1 << i)
+}
+
+fn more_text() -> String {
+    let all: Vec<String> = lucia_more().map(|off| format!("{off:x}")).collect();
+    if all.is_empty() { "none".into() } else { all.join(" ") }
+}
+
+pub fn lucia_hair() -> bool {
+    LUCIA_HAIR.load(Relaxed)
+}
 pub fn lucia_clothes() -> bool {
     LUCIA_CLOTHES.load(Relaxed)
 }
@@ -129,9 +164,12 @@ const HEAD: &str = "\
 ; lucia: mandy, or lucia (herself).   lucia_look: Mandy's outfit, from 0 (she has 9).
 ; wardrobe: off (always the look above) or on (the game's wardrobe, barber and shops on Mandy).
 ; lucia_clothes: on, Lucia's own outfits (the save's, the story's) go on Mandy's body, clothes only (needs wardrobe = on); off, Mandy's own outfit in their place.
+; lucia_hair: on, hairstyles, hair colours and make-up of the salon, the mirror and the story go on Mandy; off, her own hair and make-up come back at the next change of clothes or load.
 ; jason, jason_look, jason_wardrobe: Jason stays himself in this build.
 ; swap_places: on, Mandy's own place in the story is shown as Lucia (no doubles in scenes); off, as the game has them.
 ; lucia_body: theirs, Lucia is built from Mandy's own model (her face and its animation), applied at the next load; own, Lucia's model in Mandy's look. jason_body: own.
+; lucia_known: on, while she has Mandy's own model the game takes that model for Lucia's (her speech needs it); off, as before. Applied at the next load.
+; lucia_more: none. Trials only: more words of Lucia's record for Mandy's (10c 110 114 118 11c 128), applied at the next load.
 ; lucia_was_swapped, jason_was_swapped: kept by the mod (yes once that lead has played as someone else: only then is their own look given back).
 ";
 
@@ -142,12 +180,13 @@ pub fn file() -> Option<PathBuf> {
 fn text_now() -> String {
     let head: String = HEAD.lines().map(|l| format!("{l}\r\n")).collect();
     format!(
-        "{head}mod = {}\r\nlucia = {}\r\nlucia_look = {}\r\nwardrobe = {}\r\nlucia_clothes = {}\r\njason = {}\r\njason_look = {}\r\njason_wardrobe = {}\r\nswap_places = {}\r\nlucia_was_swapped = {}\r\njason_was_swapped = {}\r\nlucia_body = {}\r\njason_body = {}\r\n",
+        "{head}mod = {}\r\nlucia = {}\r\nlucia_look = {}\r\nwardrobe = {}\r\nlucia_clothes = {}\r\nlucia_hair = {}\r\njason = {}\r\njason_look = {}\r\njason_wardrobe = {}\r\nswap_places = {}\r\nlucia_was_swapped = {}\r\njason_was_swapped = {}\r\nlucia_body = {}\r\njason_body = {}\r\nlucia_known = {}\r\nlucia_more = {}\r\n",
         if restore() { "off" } else { "on" },
         character(0).id,
         look(0),
         if wardrobe(0) == Wardrobe::Off { "off" } else { "on" },
         if lucia_clothes() { "on" } else { "off" },
+        if lucia_hair() { "on" } else { "off" },
         character(1).id,
         look(1),
         if wardrobe(1) == Wardrobe::Off { "off" } else { "on" },
@@ -156,17 +195,22 @@ fn text_now() -> String {
         if swapped(1) { "yes" } else { "no" },
         body_text(0),
         body_text(1),
+        if lucia_known() { "on" } else { "off" },
+        more_text(),
     )
 }
 
 fn summary() -> String {
     format!(
-        "settings: mod {}, Lucia as {} look {}, wardrobe {:?}, Lucia's clothes {}, Jason as {} look {}, wardrobe {:?}, swap places {}",
+        "settings: mod {}, Lucia as {} look {}, wardrobe {:?}, Lucia's clothes {}, hair and make-up {}, known as Lucia {}, more words {}, Jason as {} look {}, wardrobe {:?}, swap places {}",
         if restore() { "OFF" } else { "ON" },
         character(0).name,
         look(0),
         wardrobe(0),
         if lucia_clothes() { "ON" } else { "OFF" },
+        if lucia_hair() { "ON" } else { "OFF" },
+        if lucia_known() { "ON" } else { "OFF" },
+        more_text(),
         character(1).name,
         look(1),
         wardrobe(1),
@@ -204,6 +248,9 @@ pub fn reload() -> Option<String> {
             "jason_wardrobe" => WARDROBE[1].store(if matches!(v.as_str(), "off" | "0") { 0 } else { 1 }, Relaxed),
             "swap_places" => PLACES.store(matches!(v.as_str(), "on" | "1"), Relaxed),
             "lucia_clothes" => LUCIA_CLOTHES.store(!matches!(v.as_str(), "off" | "0"), Relaxed),
+            "lucia_hair" => LUCIA_HAIR.store(!matches!(v.as_str(), "off" | "0"), Relaxed),
+            "lucia_known" => LUCIA_KNOWN.store(!matches!(v.as_str(), "off" | "0"), Relaxed),
+            "lucia_more" => LUCIA_MORE.store(more_of(&v), Relaxed),
             "lucia_body" => BODY[0].store(v == "theirs", Relaxed),
             "jason_body" => BODY[1].store(v == "theirs", Relaxed),
             "lucia_was_swapped" => {

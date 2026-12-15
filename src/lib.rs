@@ -13,11 +13,14 @@
 #![allow(non_snake_case, static_mut_refs, clippy::missing_safety_doc)]
 
 
+mod event;
 mod exports;
 mod hook;
+mod known;
 mod mem;
 mod roster;
 mod settings;
+mod style;
 mod wears;
 mod zrox;
 
@@ -42,7 +45,7 @@ use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
 use windows_sys::Win32::System::Threading::{CreateMutexW, CreateThread, GetCurrentProcess, GetCurrentProcessId};
 
 
-const VERSION: &str = "alpha 2.0, Mandy Love, Mandy's own model with Lucia's clothes (1)";
+const VERSION: &str = "alpha 2.0, Mandy's ReLove, Mandy's own model with Lucia's clothes (6, the event's outfit stays on after a load)";
 
 /// The game this is for: game_scarlett_master.exe of the Xbox version 1.0.2.1, by its PE header.
 const GAME_MACHINE: u16 = 0x8664;
