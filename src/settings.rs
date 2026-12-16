@@ -59,6 +59,20 @@ fn body_text(lead: usize) -> &'static str {
 }
 /// Mandy-only build: Lucia starts as Mandy (index 1), Jason as himself.
 static CHARACTER: [AtomicUsize; LEADS] = [AtomicUsize::new(1), AtomicUsize::new(0)];
+/// Who Lucia is to be from the next load on: changed in the middle of a
+/// session, the ped she is would be of a model the mod no longer takes for hers.
+static WANTED: AtomicUsize = AtomicUsize::new(1);
+/// The file has been read once: from then on only a load changes who Lucia is.
+static READ: AtomicBool = AtomicBool::new(false);
+/// A session starts: Lucia is who the file says by now.
+pub fn session_starts() {
+    CHARACTER[0].store(WANTED.load(Relaxed), Relaxed);
+}
+
+fn wanted() -> &'static Character {
+    &roster(0)[WANTED.load(Relaxed).min(roster(0).len() - 1)]
+}
+
 static LOOK: [AtomicUsize; LEADS] = [AtomicUsize::new(0), AtomicUsize::new(0)];
 /// On unless the file says off: Lucia's 2 (the wardrobe's things go on, an outfit made for
 /// Lucia herself does not), Jason's 1.
@@ -159,17 +173,17 @@ pub fn swap_places() -> bool {
 }
 
 const HEAD: &str = "\
-; The Protagonist Swap mod, Mandy-only build (no menu). Read again every second while the game runs: edit, save, it applies.
+; The Protagonist Swap mod, Mandy's ReLove. Read again every second while the game runs: edit, save, it applies.
 ; mod: on, or off (both leads as the game has them; set off, save and load once before removing the mod).
-; lucia: mandy, or lucia (herself).   lucia_look: Mandy's outfit, from 0 (she has 9).
+; lucia: mandy, or lucia (herself), applied at the next load.   lucia_look: Mandy's outfit, from 0 (she has 9).
 ; wardrobe: off (always the look above) or on (the game's wardrobe, barber and shops on Mandy).
 ; lucia_clothes: on, Lucia's own outfits (the save's, the story's) go on Mandy's body, clothes only (needs wardrobe = on); off, Mandy's own outfit in their place.
 ; lucia_hair: on, hairstyles, hair colours and make-up of the salon, the mirror and the story go on Mandy; off, her own hair and make-up come back at the next change of clothes or load.
 ; jason, jason_look, jason_wardrobe: Jason stays himself in this build.
-; swap_places: on, Mandy's own place in the story is shown as Lucia (no doubles in scenes); off, as the game has them.
+; swap_places: on, Mandy and Lucia change places: Mandy is shown as Lucia in the story (no doubles in scenes), and their names and phone pictures are changed over; off, as the game has them.
 ; lucia_body: theirs, Lucia is built from Mandy's own model (her face and its animation), applied at the next load; own, Lucia's model in Mandy's look. jason_body: own.
 ; lucia_known: on, while she has Mandy's own model the game takes that model for Lucia's (her speech needs it); off, as before. Applied at the next load.
-; lucia_more: none. Trials only: more words of Lucia's record for Mandy's (10c 110 114 118 11c 128), applied at the next load.
+; lucia_more: none. Trials only: one more word of Lucia's record for Mandy's (128), applied at the next load.
 ; lucia_was_swapped, jason_was_swapped: kept by the mod (yes once that lead has played as someone else: only then is their own look given back).
 ";
 
@@ -182,7 +196,7 @@ fn text_now() -> String {
     format!(
         "{head}mod = {}\r\nlucia = {}\r\nlucia_look = {}\r\nwardrobe = {}\r\nlucia_clothes = {}\r\nlucia_hair = {}\r\njason = {}\r\njason_look = {}\r\njason_wardrobe = {}\r\nswap_places = {}\r\nlucia_was_swapped = {}\r\njason_was_swapped = {}\r\nlucia_body = {}\r\njason_body = {}\r\nlucia_known = {}\r\nlucia_more = {}\r\n",
         if restore() { "off" } else { "on" },
-        character(0).id,
+        wanted().id,
         look(0),
         if wardrobe(0) == Wardrobe::Off { "off" } else { "on" },
         if lucia_clothes() { "on" } else { "off" },
@@ -202,9 +216,10 @@ fn text_now() -> String {
 
 fn summary() -> String {
     format!(
-        "settings: mod {}, Lucia as {} look {}, wardrobe {:?}, Lucia's clothes {}, hair and make-up {}, known as Lucia {}, more words {}, Jason as {} look {}, wardrobe {:?}, swap places {}",
+        "settings: mod {}, Lucia as {} (from the next load: {}) look {}, wardrobe {:?}, Lucia's clothes {}, hair and make-up {}, known as Lucia {}, more words {}, Jason as {} look {}, wardrobe {:?}, swap places {}",
         if restore() { "OFF" } else { "ON" },
         character(0).name,
+        wanted().name,
         look(0),
         wardrobe(0),
         if lucia_clothes() { "ON" } else { "OFF" },
@@ -277,7 +292,7 @@ pub fn reload() -> Option<String> {
             }
             "lucia" => {
                 if let Some(i) = named(0) {
-                    CHARACTER[0].store(i, Relaxed);
+                    WANTED.store(i, Relaxed);
                 }
             }
             "jason" => {
@@ -287,6 +302,9 @@ pub fn reload() -> Option<String> {
             }
             _ => {}
         }
+    }
+    if !READ.swap(true, Relaxed) {
+        session_starts();
     }
     // A file of an earlier version, or one written by hand, with a character for Lucia: she has
     // played as someone else. Kept in the file from here on.

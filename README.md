@@ -3,8 +3,9 @@
 A story-friendly GTA VI mod: Mandy takes Lucia's place, dressed for each scene.
 
 - Mandy's own face, body and facial animation.
-- She talks to people and fights as Lucia does. The voice is still Lucia's: the mod does not change any audio.
+- She talks to people, fights and dodges as Lucia does. The voice is still Lucia's: the mod does not change any audio.
 - Hairstyles, hair colours and make-up from the salon, the mirror and the story show on Mandy.
+- Mandy and Lucia change places: in the story, in their names and in the phone.
 - The outfit each moment of the story calls for: work, formal, sleep, disguises and everyday clothes.
 - Scene outfits change without showing the one before, in most cases.
 
@@ -21,6 +22,13 @@ It is based on [Mandy Love](https://github.com/Cosatal/Mandy-love) by Cosatal.
 
 If you own any of the material and have a concern, please open an issue.
 
+## New in 1.2.0
+
+- Added: Mandy and Lucia change names in the game's texts, such as messages and objectives, in the language you play in.
+- Added: Mandy and Lucia change contacts in the phone, with their names and pictures.
+- Fixed: there are no longer two Mandys in the story. Where Mandy appears as herself, she is now shown as Lucia.
+- Fixed: dodging when playing as Mandy.
+
 ## New in 1.1.0
 
 - Added: support for hairstyles. The ones from the salon, the mirror and the story now show on Mandy, with their hair colours and make-up.
@@ -34,6 +42,8 @@ If you own any of the material and have a concern, please open an issue.
 - Copies made for scenes wear what Lucia wears at that moment.
 - Lucia's skin and hair are never left on Mandy. Mandy's own clothes are not mixed into Lucia's outfits.
 - Builds with MinGW as well as MSVC.
+- Mandy and Lucia change places (`swap_places = on`, on by default). `off` leaves the story, the names and the phone as the game has them.
+- A change of `lucia` in the settings applies at the next load.
 - Removed: the key that took her clothes off, and code for other characters and for patching outfit data in memory, which this build did not use. The mod no longer reads the keyboard.
 
 ## Tested with
@@ -42,6 +52,7 @@ Only one computer: the Xbox version 1.0.2.1, vodka 0.7.3 and VISE 0.4.0, with an
 
 ## Known limits
 
+- Spoken lines and their subtitles still say Lucia. Photos the game already has, such as those sent in messages, still show her.
 - If something goes wrong with Mandy's model, `lucia_body = own` goes back to Lucia's model in Mandy's look, from the next load.
 
 ## Install

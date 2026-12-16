@@ -208,6 +208,15 @@ mod tests {
             let o = offset(entry);
             assert_eq!(&exe[o..o + whole.len()], whole, "{entry:#x}");
         }
+        // Her name and her picture (`called`).
+        for (entry, bytes) in crate::called::AS_READ {
+            let o = offset(entry);
+            assert_eq!(&exe[o..o + bytes.len()], bytes, "{entry:#x}");
+        }
+        for (site, target) in crate::called::CALLS {
+            let o = offset(site);
+            assert!(hook::is_call_to(&exe[o..o + 5], site, target), "{site:#x}");
+        }
         // No place of the game is left out.
         let all = exe.windows(8).filter(|w| *w == LUCIA.to_le_bytes()).count();
         assert_eq!(all, PLACES.len() + ROUTINES.len());

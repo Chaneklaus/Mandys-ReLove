@@ -15,6 +15,7 @@
 
 mod event;
 mod exports;
+mod called;
 mod hook;
 mod known;
 mod mem;
@@ -45,7 +46,7 @@ use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
 use windows_sys::Win32::System::Threading::{CreateMutexW, CreateThread, GetCurrentProcess, GetCurrentProcessId};
 
 
-const VERSION: &str = "alpha 2.0, Mandy's ReLove, Mandy's own model with Lucia's clothes (6, the event's outfit stays on after a load)";
+const VERSION: &str = "alpha 2.0, Mandy's ReLove 1.2.0, Mandy's own model with Lucia's clothes (the two change places)";
 
 /// The game this is for: game_scarlett_master.exe of the Xbox version 1.0.2.1, by its PE header.
 const GAME_MACHINE: u16 = 0x8664;
@@ -104,8 +105,24 @@ pub struct VisePluginInfo {
     author: ViseStrView,
 }
 
+/// The first part of what VISE offers a plugin (vise_host_api_v1).
+#[repr(C)]
+struct ViseHost {
+    size: u32,
+    abi_major: u16,
+    abi_minor: u16,
+    ctx: *mut c_void,
+    log: *const c_void,
+    register_tick: Option<unsafe extern "C" fn(*mut c_void, unsafe extern "C" fn(*mut c_void, f64), *mut c_void, *mut [u32; 2]) -> i32>,
+}
+
+/// Every frame, on the game's script thread.
+unsafe extern "C" fn vise_tick(_user: *mut c_void, _seconds: f64) {
+    called::frame(true);
+}
+
 #[no_mangle]
-pub unsafe extern "C" fn vise_plugin_init(_host: *const c_void, info: *mut VisePluginInfo) -> i32 {
+pub unsafe extern "C" fn vise_plugin_init(host: *const c_void, info: *mut VisePluginInfo) -> i32 {
     if info.is_null() {
         return 1; // VISE_ERR_INVALID_ARG
     }
@@ -119,6 +136,14 @@ pub unsafe extern "C" fn vise_plugin_init(_host: *const c_void, info: *mut ViseP
         author: view("Cosatal, from Sweet-Victory's Protagonist Swap Mod"),
     };
     log("loaded by VISE as a plugin");
+    let host = host as *const ViseHost;
+    if !host.is_null() && (*host).abi_major == 1 && (*host).size as usize >= std::mem::size_of::<ViseHost>() {
+        if let Some(register) = (*host).register_tick {
+            let mut handle = [0u32; 2];
+            let answer = register((*host).ctx, vise_tick, std::ptr::null_mut(), &mut handle);
+            log(&format!("VISE calls the mod in every frame: {}", if answer == 0 { "yes".to_string() } else { format!("NO ({answer})") }));
+        }
+    }
     0 // VISE_OK
 }
 
