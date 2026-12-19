@@ -986,11 +986,7 @@ impl Lead {
         // The same pieces were put together before in this session, for another id of the game's:
         // that look again. Each one made takes a state (88 asked for in 22 minutes on 2026-12-15,
         // 36 of them different; past the 64th nothing could be made any more).
-        let again = if self.merge_stale.load(Relaxed) || self.body_theirs() {
-            None
-        } else {
-            self.merge_content.lock().ok().and_then(|c| c.iter().find(|c| c.0 == all).map(|c| c.1))
-        };
+        let again = self.reusable_look(&all, direct && rebuilt);
         let (look, count) = match again {
             Some(look) => (Some(look), all.len() as u32),
             None => {
@@ -1032,7 +1028,13 @@ impl Lead {
                 base.len(),
                 clothes.len(),
                 count,
-                if made { format!("the look made is {:02x?}", &out[..]) } else { "no look came of it, the worn look is put on".to_string() },
+                if again.is_some() {
+                    format!("reused a published outfit {:02x?}", &out[..])
+                } else if made {
+                    format!("the look made is {:02x?}", &out[..])
+                } else {
+                    "no look came of it, the worn look is put on".to_string()
+                },
                 shown(&clothes),
                 if style.is_empty() { "her own".to_string() } else { shown(&style) }
             ));
@@ -1042,6 +1044,26 @@ impl Lead {
             m.push((key, look));
         }
         Some(look as u64)
+    }
+
+    /// The wardrobe can give an identical outfit a fresh id on every visit.
+    /// Match the full ordered input, including variants. On the replacement
+    /// model, make_ahead removes scene-only looks from merge_made until worn.
+    /// A direct wardrobe request must neither expose those nor let scene
+    /// preparation remove an already published look from merge_made.
+    fn reusable_look(&self, pieces: &[(u32, u32)], wardrobe: bool) -> Option<usize> {
+        if self.merge_stale.load(Relaxed) {
+            return None;
+        }
+        let native = self.body_theirs();
+        if native && !wardrobe {
+            return None;
+        }
+        let published = if native { Some(self.merge_made.lock().ok()?) } else { None };
+        let content = self.merge_content.lock().ok()?;
+        content.iter().find_map(|(made, addr)| {
+            (made == pieces && published.as_ref().is_none_or(|m| m.iter().any(|x| x.1 == *addr))).then_some(*addr)
+        })
     }
 
     /// Whether this lead's own outfits go on the character.
@@ -1136,6 +1158,7 @@ impl Lead {
         let mut count = 0u32;
         let mut fresh = 0u32;
         let mut released = 0;
+        let mut budget = None;
         // SAFETY: on the game's own thread, under the game's lock for its
         // composer, with states that are ours.
         unsafe {
@@ -1168,10 +1191,14 @@ impl Lead {
                     }
                 }
                 let mut reused = 0u8;
-                let most = if free_states() >= 72 { 112 } else { 64 };
+                let free = free_states();
+                let most = if free >= 72 { 112 } else { 64 };
                 // The two leads share what there is.
                 let others: usize = LEADS.iter().filter(|l| l.index != self.index).map(|l| l.merge_states.lock().map_or(0, |s| s.len())).sum();
-                if states.len() + others + if spare { 16 } else { 0 } < most {
+                let limit = most - if spare { 16 } else { 0 };
+                let used = states.len() + others;
+                budget = Some((used, limit, free));
+                if used < limit {
                     (c.alloc)(&mut fresh, &mut reused, 1);
                 }
                 if fresh != 0 && fresh != u32::MAX {
@@ -1199,6 +1226,10 @@ impl Lead {
             say(format_args!("{} wears: released {released} private wardrobe preview(s)", self.name));
         }
         if out.0[..8] == [0u8; 8] {
+            if let Some((used, limit, free)) = budget {
+                let reason = if used >= limit { "budget reached" } else if fresh == 0 || fresh == u32::MAX { "allocation failed" } else { "empty look" };
+                say(format_args!("{} wears: composer {reason}, filed {filed:#010x}, mod states {used}/{limit}, free before allocation {free}", self.name));
+            }
             return (None, count);
         }
         let mut bytes = Box::new([0u8; 16]);
@@ -2478,7 +2509,7 @@ unsafe extern "C" fn create_entered(_regs: *mut Regs) {
 /// lead's character or look, or of the mod on/off.
 unsafe extern "C" fn tick(_regs: *mut Regs) {
     if TICKS.fetch_add(1, Relaxed) == 0 {
-        say(format_args!("the every-frame hook runs; private wardrobe previews enabled"));
+        say(format_args!("the every-frame hook runs; private wardrobe previews enabled (v2, published outfit reuse)"));
     }
     if IN_TICK.swap(true, Relaxed) {
         return;
@@ -2656,6 +2687,27 @@ mod tests {
         lead.select_preview(preview(3, 30), vec![]);
         assert_eq!(lead.previews.lock().unwrap().retired, [1]);
         assert_eq!(mem::u32(addr + 4), Some(20));
+    }
+
+    #[test]
+    fn wardrobe_reuses_only_published_identical_outfits_from_this_session() {
+        let lead = Lead::new(0, "Lucia", LUCIA_KEY);
+        lead.other.store(crate::roster::MANDY, Relaxed);
+        lead.status.store(READY, Relaxed);
+        lead.other_number.store(3853, Relaxed);
+        assert!(lead.body_theirs());
+        let pieces = vec![(11, 1), (12, 2)];
+        // The first matching look is still being prepared for a scene.
+        lead.merge_content.lock().unwrap().push((pieces.clone(), 101));
+        assert_eq!(lead.reusable_look(&pieces, true), None);
+        lead.merge_content.lock().unwrap().push((pieces.clone(), 102));
+        lead.merge_made.lock().unwrap().push(((1, 2, 3), 102));
+        assert_eq!(lead.reusable_look(&pieces, true), Some(102));
+        assert_eq!(lead.reusable_look(&[(12, 2), (11, 1)], true), None);
+        assert_eq!(lead.reusable_look(&[(11, 1), (12, 3)], true), None);
+        assert_eq!(lead.reusable_look(&pieces, false), None);
+        lead.merge_stale.store(true, Relaxed);
+        assert_eq!(lead.reusable_look(&pieces, true), None);
     }
 
     /// Mandy's look read while her model was not loaded is read again when she is picked.
