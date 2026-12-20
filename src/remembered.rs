@@ -192,7 +192,7 @@ fn kept(base: usize) -> Vec<(usize, u32)> {
 /// The outfit that is Lucia's person (body, skin, hair), among those the game keeps for her.
 const PERSON: u32 = 0x3db5_f65a;
 
-/// 1.3.4: the pieces of Lucia's person as the game has it on record now. Only reads.
+/// 1.3.5: the pieces of Lucia's person as the game has it on record now. Only reads.
 pub fn person(base: usize) -> Option<Vec<u32>> {
     if as_read(base, &READERS) { outfit_in(base + PEOPLE, base + LISTS, PERSON) } else { None }
 }
@@ -204,7 +204,7 @@ const IN_BED: u32 = 0x1116_fccb;
 /// monitor off: before, it is in it; after, not, while `IN_BED` still had it seven minutes later.
 const LAST_GIVEN: u32 = 0xebb9_51c3;
 
-/// 1.3.4: whether the story has Lucia in her ankle monitor (`monitor`) now. `None`: not known, or taken off
+/// 1.3.5: whether the story has Lucia in her ankle monitor (`monitor`) now. `None`: not known, or taken off
 /// with the stage not over yet. Only reads.
 pub fn in_monitor(base: usize, monitor: u32) -> Option<bool> {
     if !as_read(base, &READERS) {
@@ -507,7 +507,7 @@ mod tests {
     }
 
     /// The inventories laid out as read in the running game on 2026-12-19.
-    /// 1.3.4: before the mission, after it, in a later stage, and with nothing read.
+    /// 1.3.5: before the mission, after it, in a later stage, and with nothing read.
     #[test]
     fn the_monitor_by_the_story() {
         assert_eq!(worn_now(Some(true), Some(true)), Some(true));

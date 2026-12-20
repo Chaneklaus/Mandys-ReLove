@@ -1,4 +1,4 @@
-//! The picture of Mandy's own hairstyle in the salon's and the mirror's menus (1.3.4), and the page of
+//! The picture of Mandy's own hairstyle in the salon's and the mirror's menus (1.3.5), and the page of
 //! memory that tells the mod's page in VISE's menu how its switches are.
 //!
 //! The hairstyle that stands for hers (`mirror::OURS`) came with its own picture, another hair than the

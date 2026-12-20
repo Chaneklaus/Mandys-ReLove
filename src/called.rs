@@ -109,7 +109,7 @@ struct Put {
 
 #[derive(Default)]
 struct Names {
-    /// The game's texts are in: it can be asked for pictures too (1.3.4: told apart from the names,
+    /// The game's texts are in: it can be asked for pictures too (1.3.5: told apart from the names,
     /// which `names = off` leaves alone).
     ready: bool,
     at: usize,
@@ -121,7 +121,7 @@ struct Names {
     /// with nobody, and until both are read.
     names: [Option<(String, String)>; settings::LEADS],
     /// Whether the hairstyle that stands for Mandy's own hair is hers now, and her name in the game's
-    /// language (1.3.4: told apart from the names, which `names = off` leaves alone).
+    /// language (1.3.5: told apart from the names, which `names = off` leaves alone).
     hair: bool,
     hers: Option<String>,
     put: HashMap<u32, Put>,
@@ -477,7 +477,7 @@ pub fn frame(by_vise: bool) {
     if let Ok(mut names) = NAMES.lock() {
         // SAFETY: the routines' code was checked in `install`.
         let names = names.get_or_insert_with(Names::default);
-        // 1.3.4: `names = off` leaves the game's own, as with the mod off; the pictures still change.
+        // 1.3.5: `names = off` leaves the game's own, as with the mod off; the pictures still change.
         let named = if settings::names() { keys } else { [0; settings::LEADS] };
         let hair = !settings::restore() && settings::character(0).key == roster::MANDY;
         unsafe { names.frame(BASE.load(Relaxed), named, hair) };

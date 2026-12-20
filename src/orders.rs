@@ -9,7 +9,7 @@
 //! after it as many presses did nothing as there had been in that run (44 of them on 2026-12-18).
 //! So a press is told here by when the file was written. What the two do is in `wears::Lead::reset`.
 //!
-//! 1.3.4: two switches on the same page, for the settings `names` and `map_letter` (`Switch`).
+//! 1.3.5: two switches on the same page, for the settings `names` and `map_letter` (`Switch`).
 
 use std::time::SystemTime;
 

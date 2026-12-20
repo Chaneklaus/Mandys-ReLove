@@ -314,7 +314,7 @@ static SHOWN_LAST: Mutex<Option<(usize, u64, std::time::Instant, bool)>> = Mutex
 /// After this long the ped may be gone, and is left alone.
 const SHOWN_MOST: std::time::Duration = std::time::Duration::from_secs(12);
 
-/// Whether a look is for the ped shown alone, not for the player. 1.3.4: "Mandy Default" only looked at
+/// Whether a look is for the ped shown alone, not for the player. 1.3.5: "Mandy Default" only looked at
 /// was put on the player too, and took away the hairstyle just chosen (seen 2026-12-20 00:51:52 in the
 /// salon). Once it is chosen the game asks for it for the player's own ped, and that is not `shown`.
 /// A ped that has become the player since is the player's.
@@ -616,7 +616,7 @@ const LUCIA_DAILY: [(u32, u32); 6] = [
     (0x6539_db49, 0x44e2_1c90), (0x4f4a_1246, 0x44e2_1c90), (0xdc09_f658, 0x1e2f_0834),
 ];
 
-/// Her ankle monitor: the one piece of hers the game files under `anklets` (her catalogue). Until 1.3.4 it
+/// Her ankle monitor: the one piece of hers the game files under `anklets` (her catalogue). Until 1.3.5 it
 /// was one of the everyday clothes, so she had it again after the story had taken it off (chapter 2), and
 /// the game took it into the save. Now it goes by the story (`story_monitor`).
 const ANKLE_MONITOR: u32 = 0x843b_3916;
@@ -724,7 +724,7 @@ fn lucia_alt(component: u32) -> bool {
 /// pieces in no table are that. The prison jumpsuit comes with her usual skin, so it is not.
 fn learn_alt(pieces: &[(u32, u32)], worn: &[(u32, u32)]) {
     let has = |c: u32| pieces.iter().any(|p| p.0 == c);
-    // Only what goes where her skins do: the tattoos she has are in no table either (1.3.4).
+    // Only what goes where her skins do: the tattoos she has are in no table either (1.3.5).
     let skins: Vec<u32> = LUCIA_SKIN.iter().chain(&LUCIA_ALT).filter_map(|c| slots::slot_of(*c)).collect();
     let usual = LUCIA_SKIN.iter().filter(|c| has(**c)).count();
     if !has(0x07d2_7af3) || !has(0x492e_ee75) || usual * 2 >= LUCIA_SKIN.len() {
@@ -997,7 +997,7 @@ impl Lead {
         say(format_args!("{} wears: a new session: the look's files were asked for again", self.name));
     }
 
-    /// 1.3.4 (GitHub issue #10), the way back for Lucia: the game remembers her person (body, skin, hair)
+    /// 1.3.5 (GitHub issue #10), the way back for Lucia: the game remembers her person (body, skin, hair)
     /// from what her ped wore, so a save made with the mod has Mandy's. Without the mod her body was then
     /// in no outfit: only eyes, teeth and clothes were drawn. Her default look in its place (until 1.3.3)
     /// could not be changed, and a story outfit that brought a part of her body left Mandy's in with it.
@@ -1735,7 +1735,7 @@ impl Lead {
                 if states.len() + others + reserve < most {
                     (c.alloc)(&mut fresh, &mut reused, 1);
                 }
-                // 1.3.4: the game's own places used up before ours: the oldest of ours are given back too.
+                // 1.3.5: the game's own places used up before ours: the oldest of ours are given back too.
                 if (fresh == 0 || fresh == u32::MAX) && states.len() + others + reserve < most {
                     self.recycle(&c, &mut states);
                     still_ours(&RETIRED[self.index], &states);
@@ -2713,7 +2713,7 @@ fn look_pieces(asked: u64) -> Option<Pieces> {
 /// What was read of a look before, if it holds anything. A character's look reads as empty while
 /// their model is not loaded: kept, it left Mandy with no body when she was picked again (Vicki,
 /// Mandy, Vicki, Mandy in one run, 2026-12-15 23:53: her own clothes, put on again without end).
-/// Nor is one that could not be read (1.3.4): until a load, that outfit would give her the look picked.
+/// Nor is one that could not be read (1.3.5): until a load, that outfit would give her the look picked.
 fn kept(seen: &[((u32, u32), Option<Pieces>)], look: (u32, u32)) -> Option<Option<Pieces>> {
     seen.iter().find(|s| s.0 == look).map(|s| s.1.clone()).filter(|p| p.as_ref().is_some_and(|p| !p.is_empty()))
 }
@@ -3078,7 +3078,7 @@ unsafe extern "C" fn outfit_entered(regs: *mut Regs) {
     let _shown = Shown::of(regs.rcx, copy);
     note_reset(lead, regs.rdx, copy);
     match lead.worn(regs.rdx) {
-        // 1.3.4: the mod off, her clothes on her own body.
+        // 1.3.5: the mod off, her clothes on her own body.
         Some(look) if !wearing && lead.is_way_back(look as usize) => {
             // Only her default look's files are asked for by its number: asked for a look made here, the
             // game never ended loading.
@@ -3634,7 +3634,7 @@ mod tests {
         list.iter().map(|c| (*c, 0x44e2_1c90)).collect()
     }
 
-    /// 1.3.4: "Mandy Default" looked at stays on the ped shown; all else is as before.
+    /// 1.3.5: "Mandy Default" looked at stays on the ped shown; all else is as before.
     #[test]
     fn a_hairstyle_only_looked_at() {
         let (player, shown) = (0x2_6268_86c0, 0x2_6269_46c0);
@@ -3738,7 +3738,7 @@ mod tests {
         assert!(strangers(&save, &[], &worn).is_none());
     }
 
-    /// 1.3.4: the everyday clothes bring no ankle monitor; one the game's outfit has stays, once.
+    /// 1.3.5: the everyday clothes bring no ankle monitor; one the game's outfit has stays, once.
     #[test]
     fn the_ankle_monitor_is_not_put_back() {
         let worn = of(&MANDY_BODY);
@@ -3763,7 +3763,7 @@ mod tests {
         assert_eq!(as_the_story(had.clone(), false, None), had);
     }
 
-    /// 1.3.4 (issue #10): a save made as Mandy, with the mod off.
+    /// 1.3.5 (issue #10): a save made as Mandy, with the mod off.
     #[test]
     fn lucia_has_her_body_again() {
         let mut own = of(&LUCIA_BODY);

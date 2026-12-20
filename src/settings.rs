@@ -144,12 +144,12 @@ fn more_text() -> String {
     if all.is_empty() { "none".into() } else { all.join(" ") }
 }
 
-/// 1.3.4: with the two changed over (`swap_places`), whether the map shows the character's letter for
+/// 1.3.5: with the two changed over (`swap_places`), whether the map shows the character's letter for
 /// Lucia's, and whether the names change places. Asked for on the mod's page: some want only the looks.
 static MAP_LETTER: AtomicBool = AtomicBool::new(true);
 static NAMES: AtomicBool = AtomicBool::new(true);
 
-/// 1.3.4: on, Lucia's ankle monitor goes by the story; off, it is left out of every outfit.
+/// 1.3.5: on, Lucia's ankle monitor goes by the story; off, it is left out of every outfit.
 static ANKLE_MONITOR: AtomicBool = AtomicBool::new(true);
 
 pub fn ankle_monitor() -> bool {
@@ -385,7 +385,7 @@ pub fn reload() -> Option<String> {
     }
     if !READ.swap(true, Relaxed) {
         session_starts();
-        // 1.3.4: a file of an earlier version gets the settings that are new.
+        // 1.3.5: a file of an earlier version gets the settings that are new.
         if lacks_new(&text) {
             save();
         }
@@ -401,7 +401,7 @@ pub fn reload() -> Option<String> {
     (after != before).then_some(after)
 }
 
-/// Whether a settings file was written before the settings new in 1.3.4.
+/// Whether a settings file was written before the settings new in 1.3.5.
 fn lacks_new(text: &str) -> bool {
     ["map_letter", "names", "ankle_monitor"].iter().any(|k| !text.lines().any(|l| l.split(';').next().and_then(|l| l.split_once('=')).is_some_and(|(n, _)| n.trim().eq_ignore_ascii_case(k))))
 }
@@ -436,7 +436,7 @@ pub fn resets() {
     }
 }
 
-/// 1.3.4: a switch turned on the page in VISE's menu: from the next frame, and kept in the file.
+/// 1.3.5: a switch turned on the page in VISE's menu: from the next frame, and kept in the file.
 /// Also while the mod is off: it is only a setting.
 fn turn(which: crate::orders::Switch, on: bool) {
     // First what was written in the file since the last second, so that it is not lost.
@@ -482,7 +482,7 @@ fn save() -> bool {
 mod tests {
     use super::*;
 
-    /// 1.3.4: only a file without the new settings is written again; a comment that names them is none.
+    /// 1.3.5: only a file without the new settings is written again; a comment that names them is none.
     #[test]
     fn an_older_file_gets_the_new_settings() {
         assert!(lacks_new("; names: on\r\nmod = on\r\nswap_places = on\r\n"));

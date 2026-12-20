@@ -22,7 +22,7 @@ It is based on [Mandy Love](https://github.com/Cosatal/Mandy-love) by Cosatal.
 
 If you own any of the material and have a concern, please open an issue.
 
-## New in 1.3.4
+## New in 1.3.5
 
 - Added: two switches on the page Mandy's RL of VISE's menu, Swap Names and Mandy's M on the Map, to keep the game's own names and Lucia's L. They work without restarting the game. The pictures in the phone stay changed, as part of the looks. If you change the file by hand while the game is open, the switches show it after the next start.
 - Added: three settings in `protagonist-swap.ini`, the same two and one more. `map_letter = off` keeps Lucia's L on the map. `names = off` keeps the game's own names. `ankle_monitor = off` hides the ankle monitor for the whole game.

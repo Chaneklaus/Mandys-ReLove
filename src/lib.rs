@@ -56,7 +56,7 @@ use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
 use windows_sys::Win32::System::Threading::{CreateMutexW, CreateThread, GetCurrentProcess, GetCurrentProcessId};
 
 
-const VERSION: &str = "alpha 2.0, Mandy's ReLove 1.3.4, the salon's looks kept; more ports; reset hair and outfit";
+const VERSION: &str = "alpha 2.0, Mandy's ReLove 1.3.5, the salon's looks kept; more ports; reset hair and outfit";
 
 /// The game this is for: game_scarlett_master.exe of the Xbox version 1.0.2.1, by its PE header.
 const GAME_MACHINE: u16 = 0x8664;

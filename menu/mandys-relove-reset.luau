@@ -5,7 +5,7 @@
 -- (plugins/mandy-love.asi) reads what is pressed from the file VISE's menu writes, and does it once,
 -- only while the mod is on and Lucia is Mandy. Nothing is drawn: the page is VISE's own.
 --
--- 1.3.4: two switches, for the settings `names` and `map_letter`. They work the same way. VISE's menu
+-- 1.3.5: two switches, for the settings `names` and `map_letter`. They work the same way. VISE's menu
 -- takes a switch's state only the first time it sees it, and keeps its own from then on: so they are put
 -- in once the mod says how the settings are, and never written again.
 
