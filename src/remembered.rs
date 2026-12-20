@@ -284,6 +284,31 @@ pub fn tell(base: usize) {
     }
 }
 
+/// 1.3.6: the salon or the mirror opens with Mandy in her own hair (none of Lucia's hairstyles in the
+/// outfits the game keeps for her, as in a save made since the body swap) while the inventory has one of
+/// Lucia's. The menus marked that one as applied (read 2026-12-20: "Wavy Ponytail", a6beb8f3), and picking
+/// it bought nothing. The inventory gets Mandy's own (`own`), as at a Reset Hair. A hairstyle bought is in
+/// her outfits as well as in the inventory, and is left as it is.
+pub fn own_when_unworn(base: usize) {
+    if !as_read(base, &READERS) || person(base).is_none() {
+        return;
+    }
+    let owned = owned(base);
+    if !marked_unworn(&kept(base), &owned) {
+        return;
+    }
+    say(format_args!(
+        "hairstyle: Mandy wears her own hair and the inventory had {:08x?}, marked as applied in the menu: Mandy's own in its place",
+        owned.iter().map(|o| o.1).collect::<Vec<_>>()
+    ));
+    own(base);
+}
+
+/// Whether the inventory marks one of Lucia's hairstyles that none of her outfits has.
+fn marked_unworn(kept: &[(usize, u32)], owned: &[(usize, u32)]) -> bool {
+    kept.is_empty() && owned.iter().any(|o| o.1 != OURS)
+}
+
 fn hers(item: u32) -> bool {
     HERS.contains(&item) || TRIED.contains(&item)
 }
@@ -411,6 +436,18 @@ pub fn forget(base: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 1.3.6, as read on 2026-12-20: a save made since the body swap, and the same after a purchase.
+    #[test]
+    fn the_menu_marks_what_she_wears() {
+        // Mandy's own hair worn, "Wavy Ponytail" in the inventory: marked as applied, put right.
+        assert!(marked_unworn(&[], &[(0x10, 0xa6be_b8f3)]));
+        // A hairstyle bought is in her outfits too: left as it is.
+        assert!(!marked_unworn(&[(0x20, 0x4c94_0760)], &[(0x10, 0x4c94_0760)]));
+        // Mandy's own in the inventory already, or nothing read there.
+        assert!(!marked_unworn(&[], &[(0x10, OURS)]));
+        assert!(!marked_unworn(&[], &[]));
+    }
 
     const KIND: u64 = 0x7fff_8795_4750;
 

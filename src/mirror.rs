@@ -87,6 +87,7 @@ unsafe extern "C" fn options(regs: *mut Regs) {
     if at < 0x1_0000 || n == 0 || n > 512 || !PLACES.contains(&(menu, part)) || mem::u32(out + 12) != Some(EACH as u32) || !wears::mandy_played() {
         return;
     }
+    crate::remembered::own_when_unworn(BASE.load(Relaxed));
     crate::remembered::tell(BASE.load(Relaxed));
     let known = LISTS.lock().ok().and_then(|l| l.iter().find(|l| (l.0, l.1) == (at, n)).map(|l| l.2));
     let mut list = vec![0u8; n * EACH];
