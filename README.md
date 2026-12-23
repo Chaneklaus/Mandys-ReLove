@@ -131,4 +131,4 @@ GPL-3.0-or-later, see `LICENSE`. You may use, change and share it, with the sour
 - Darner (TrustNo1 and contributors): the hooks in `src/hook.rs`.
 - Menyoo DX12 (joeplenty): the character keys.
 
-Thanks for the reports, help and suggestions: Ashcrow0, StechnerX, LouislordtoA9, sandersonie-bit, SireRoxas, llamamanguysays, NavishCL, StaticalstarYT, hammadhtareen-arch, EndoStaticYT, minus10intelligence, tmntanno, Guanzhw, nickolasdeluca, meisterinno, ghoeress, momen, gqsak, DrDrinks and Zansteria.
+Thanks for the reports, help and suggestions: Ashcrow0, StechnerX, LouislordtoA9, sandersonie-bit, SireRoxas, llamamanguysays, NavishCL, StaticalstarYT, hammadhtareen-arch, EndoStaticYT, minus10intelligence, tmntanno, Guanzhw, nickolasdeluca, mcmax92, manderson1356, Wesker, meisterinno, ghoeress, momen, gqsak, DrDrinks and Zansteria.
