@@ -117,6 +117,8 @@ static CALLS: AtomicBool = AtomicBool::new(false);
 static READS: AtomicBool = AtomicBool::new(false);
 /// The mend of this load, until it is done.
 static MEND: Mutex<Option<Mend>> = Mutex::new(None);
+/// Dirt of no level just taken out of her save: what she wears is to be made again without it.
+static TAKEN: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 /// What the `state:` line said last.
 static SAID: Mutex<Option<String>> = Mutex::new(None);
 
@@ -148,6 +150,19 @@ pub fn session_starts() {
     if let Ok(mut m) = MEND.lock() {
         *m = Some(Mend::default());
     }
+    if let Ok(mut t) = TAKEN.lock() {
+        t.clear();
+    }
+}
+
+/// The dirt taken out of her save since the last call (`wears` then dresses her without it).
+pub fn taken() -> Vec<u32> {
+    TAKEN.try_lock().map(|mut t| std::mem::take(&mut *t)).unwrap_or_default()
+}
+
+/// Dirt that is no level of hers: a scene's.
+pub fn stray(piece: u32, is: impl Fn(u32) -> bool) -> bool {
+    is(piece) && !the_games_own(piece)
 }
 
 /// Whether a piece is a known state piece. Any thread.
@@ -222,7 +237,9 @@ pub fn live(identity: u32, is: impl Fn(u32) -> bool) -> Option<Pieces> {
     }
     let sheet = sheet_of(base + PEOPLE, identity)?;
     let person = person_of(sheet, base + LISTS)?;
-    Some(person.into_iter().filter(|p| is(p.0)).collect())
+    // A scene's dirt left in Lucia's person is no state of hers: the mend gives it back as a level.
+    let mended = identity == LUCIA && CALLS.load(Relaxed);
+    Some(person.into_iter().filter(|p| is(p.0) && !(mended && stray(p.0, &is))).collect())
 }
 
 /// The pieces of a character's person outfit.
@@ -376,17 +393,34 @@ fn plan(zones: &[Zone], outfits: &[Outfit], is: impl Fn(u32) -> bool, zone_of: i
     out
 }
 
+/// The steps of a later look at the same load: what was given back once is only taken out.
+fn not_given_twice(steps: Vec<Step>, given: &[u32], zone_of: impl Fn(u32) -> Option<usize>) -> Vec<Step> {
+    let new: Vec<usize> = steps
+        .iter()
+        .filter_map(|s| if let Step::Remove { piece, .. } = s { (!given.contains(piece)).then(|| zone_of(*piece)).flatten() } else { None })
+        .collect();
+    steps.into_iter().filter(|s| !matches!(s, Step::Raise { zone, .. } if !new.contains(zone))).collect()
+}
+
 /// The mend of a load, one step per frame.
 #[derive(Debug, Default)]
 struct Mend {
     since: Option<Instant>,
+    /// The save was mended already in this load: looked at again now and then.
+    again: bool,
+    /// The dirt given back in this load.
+    given: Vec<u32>,
     planned: bool,
+    /// The scene's dirt taken out by this mend.
+    out: Vec<u32>,
     steps: VecDeque<Step>,
     tries: u8,
 }
 
 /// Wait before the save is read, once the player is there.
 const MEND_AFTER: Duration = Duration::from_secs(10);
+/// Wait between the later looks.
+const MEND_AGAIN: Duration = Duration::from_secs(20);
 /// Longest wait.
 const MEND_MOST: Duration = Duration::from_secs(180);
 
@@ -422,26 +456,41 @@ pub fn frame() {
     let Some(m) = guard.as_mut() else { return };
     let since = *m.since.get_or_insert_with(Instant::now);
     if !m.planned {
-        if since.elapsed() < MEND_AFTER {
+        if since.elapsed() < if m.again { MEND_AGAIN } else { MEND_AFTER } {
+            return;
+        }
+        // A scene's own dirt is on her now: it is the scene's.
+        if m.again && crate::wears::scene_dirt() {
+            m.since = None;
             return;
         }
         let sheet = sheet_of(base + PEOPLE, LUCIA);
         let zones: Vec<Zone> = sheet.map(zones_of).unwrap_or_default().into_iter().map(|z| z.1).collect();
         let outfits = sheet.map(|s| outfits_of(s, base + LISTS)).unwrap_or_default();
         if zones.len() < 4 || !outfits.iter().any(|o| o.key == PERSON) {
-            if since.elapsed() >= MEND_MOST {
+            if m.again {
+                m.since = None;
+            } else if since.elapsed() >= MEND_MOST {
                 say(format_args!("state: mend: Lucia's sheet was not there to be read ({} zones, {} outfits): nothing mended this load", zones.len(), outfits.len()));
                 *guard = None;
             }
             return;
         }
-        let p = plan(&zones, &outfits, is_state, zone_of);
+        let mut p = plan(&zones, &outfits, is_state, zone_of);
+        if m.again {
+            if p.steps.is_empty() {
+                m.since = None;
+                return;
+            }
+            p.steps = not_given_twice(p.steps, &m.given, zone_of);
+            say(format_args!("state: mend: the game put dirt out of place again"));
+        }
         for line in p.said.iter().chain(&p.left) {
             say(format_args!("state: mend: {line}"));
         }
         if p.steps.is_empty() {
             say(format_args!("state: mend: nothing out of place in Lucia's {} outfits", outfits.len()));
-            *guard = None;
+            *m = Mend { again: true, ..Mend::default() };
             return;
         }
         say(format_args!("state: mend: {} steps, given back to the game's own dirt before anything is taken out", p.steps.len()));
@@ -451,7 +500,11 @@ pub fn frame() {
     }
     let Some(step) = m.steps.front().cloned() else {
         say(format_args!("state: mend: done"));
-        *guard = None;
+        if let Ok(mut t) = TAKEN.lock() {
+            t.extend(m.out.iter().copied());
+        }
+        let given = std::mem::take(&mut m.given);
+        *m = Mend { again: true, given, ..Mend::default() };
         return;
     };
     let done = match step {
@@ -460,7 +513,12 @@ pub fn frame() {
     };
     match done {
         Ok(true) => {
-            m.steps.pop_front();
+            if let Some(Step::Remove { piece, .. }) = m.steps.pop_front() {
+                if stray(piece, is_state) {
+                    m.out.push(piece);
+                    m.given.push(piece);
+                }
+            }
             m.tries = 0;
         }
         Ok(false) => {}
@@ -683,6 +741,17 @@ mod tests {
         // A clean save: nothing.
         let clean = vec![Outfit { key: PERSON, handle: 1, pieces: vec![(0xb4b6_6455, MAKEUP_CLEAN), (0x21bb_b052, MAKEUP_CLEAN)] }];
         assert_eq!(plan(&zones([2, 0, 0, 0]), &clean, known_state, zone_known), Plan::default());
+    }
+
+    /// A later look at the same load takes out what came back without raising its zone again.
+    #[test]
+    fn dirt_is_given_back_once() {
+        let out = |piece| Step::Remove { key: PERSON, handle: 1, piece, variant: MAKEUP_CLEAN };
+        let steps = vec![Step::Raise { zone: 1, to: 3 }, Step::Raise { zone: 2, to: 3 }, out(0xb0b0_c1e7), out(0xfcc0_71c8)];
+        assert_eq!(not_given_twice(steps.clone(), &[], zone_known), steps);
+        assert_eq!(not_given_twice(steps.clone(), &[0xb0b0_c1e7], zone_known), [steps[1].clone(), steps[2].clone(), steps[3].clone()]);
+        assert_eq!(not_given_twice(steps.clone(), &[0xb0b0_c1e7, 0xfcc0_71c8], zone_known), steps[2..]);
+        assert!(stray(0xb0b0_c1e7, known_state) && !stray(0xb4b6_6455, known_state) && !stray(0x21bb_b052, known_state) && !stray(0x1234_5678, known_state));
     }
 
     /// The `state:` line.

@@ -23,6 +23,11 @@ It is based on [Mandy Love](https://github.com/Cosatal/Mandy-love) by Cosatal.
 
 If you own any of the material and have a concern, please open an issue.
 
+## New in 1.4.1
+
+- Fixed: a compatibility problem with other mods while Lucia is Mandy. Thanks to frankjsl1998 for the report.
+- Fixed: dirt from a story scene could stay on Mandy after a shower or a change of clothes, even with the 1.4.0 repair. The save was cleaned, but not what she was wearing. Load your save once, then take a shower. Thanks to iRiddler for the report.
+
 ## New in 1.4.0
 
 - Added: Mandy's own animations: standing, walking, running, stairs, heels, moods, wading and sneaking. The switch is Mandy's Animations, on the page Mandy's RL of VISE's menu. Each part, and one of 14 walks, can be set in `protagonist-swap.ini`. Her gestures are still Lucia's.
@@ -83,7 +88,7 @@ If you own any of the material and have a concern, please open an issue.
 
 ## Tested with
 
-Only one computer: the Xbox version 1.0.2.1, vodka 0.7.3 and VISE 0.4.0, with an NVIDIA card. On any other game version the mod finds that the code differs and stays off.
+Only one computer: the Xbox version 1.0.2.1, vodka 0.9.0 and VISE 0.4.0, with an NVIDIA card. On any other game version the mod finds that the code differs and stays off.
 
 ## Known limits
 
@@ -131,4 +136,4 @@ GPL-3.0-or-later, see `LICENSE`. You may use, change and share it, with the sour
 - Darner (TrustNo1 and contributors): the hooks in `src/hook.rs`.
 - Menyoo DX12 (joeplenty): the character keys.
 
-Thanks for the reports, help and suggestions: Ashcrow0, StechnerX, LouislordtoA9, sandersonie-bit, SireRoxas, llamamanguysays, NavishCL, StaticalstarYT, hammadhtareen-arch, EndoStaticYT, minus10intelligence, tmntanno, Guanzhw, nickolasdeluca, mcmax92, manderson1356, Wesker, meisterinno, ghoeress, momen, gqsak, DrDrinks and Zansteria.
+Thanks for the reports, help and suggestions: Ashcrow0, StechnerX, LouislordtoA9, sandersonie-bit, SireRoxas, llamamanguysays, NavishCL, StaticalstarYT, hammadhtareen-arch, EndoStaticYT, minus10intelligence, tmntanno, Guanzhw, nickolasdeluca, mcmax92, manderson1356, Wesker, meisterinno, ghoeress, momen, gqsak, DrDrinks, Zansteria, frankjsl1998 and iRiddler.

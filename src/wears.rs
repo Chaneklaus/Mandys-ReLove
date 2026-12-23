@@ -163,6 +163,8 @@ static SCENE: [Mutex<Pieces>; settings::LEADS] = [const { Mutex::new(Vec::new())
 thread_local! {
     /// Set while an outfit is made ahead on this thread: it is not what she wears yet.
     static MAKING_AHEAD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Set while what she wears is made again without a scene's dirt (`Lead::mended`).
+    static CLEANING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 /// The game's outfits left on a lead (lead, id, filed), each said once.
 static LEFT_SAID: Mutex<Vec<(usize, u32, u32)>> = Mutex::new(Vec::new());
@@ -608,6 +610,22 @@ fn local_player() -> u64 {
 /// The player's ped (0: none yet).
 pub(crate) fn player() -> u64 {
     local_player()
+}
+
+/// The key of the lead built from the model with this key. `None`: no lead is.
+pub(crate) fn lead_built_as(key: u64) -> Option<u64> {
+    LEADS
+        .iter()
+        .find(|l| {
+            let record = l.other_record.load(Relaxed);
+            l.body_theirs() && record > 0x1_0000 && key != 0 && mem::u64(record + 0x60) == Some(key)
+        })
+        .map(|l| settings::LEAD_KEYS[l.index])
+}
+
+/// Whether a scene's own dirt is on Lucia now.
+pub(crate) fn scene_dirt() -> bool {
+    SCENE[0].try_lock().is_ok_and(|s| !s.is_empty())
 }
 
 /// Whether the every-frame hook is dressing someone now.
@@ -1672,7 +1690,7 @@ impl Lead {
     fn states_of(&self, all: Pieces, live: Option<&[(u32, u32)]>, asked: &[(u32, u32)], fresh: bool, none_of_its_own: bool) -> Pieces {
         let Some(live) = live else { return all };
         let is = crate::states::is_state;
-        let scene = if none_of_its_own {
+        let scene = if none_of_its_own || CLEANING.with(|c| c.get()) {
             Vec::new()
         } else if fresh {
             crate::states::scene_pieces(asked, is)
@@ -2434,6 +2452,67 @@ impl Lead {
                 say(format_args!("reset {what}: made of the outfit she wears (filed {:#010x}): put on as soon as its files are in", mem::u32(asked_at as usize + 4).unwrap_or(0)));
             }
             _ => say(format_args!("reset {what}: no other look came of the outfit she wears: it shows when the game next dresses her")),
+        }
+    }
+
+    /// The save was just mended of a scene's dirt: what was made with it is not given again, and what
+    /// she wears is made again without it. Else the game copies it from her into the save again
+    /// (seen 2026-12-23, at the mirror, 12 seconds after a mend).
+    fn mended(&self, taken: &[u32]) {
+        let dirty = |pieces: &[(u32, u32)]| pieces.iter().any(|p| taken.contains(&p.0));
+        if let Ok(mut s) = SCENE[self.index].lock() {
+            s.clear();
+        }
+        if !self.wearing() || !self.clothes_on() || self.merge_stale.load(Relaxed) {
+            return;
+        }
+        let asked = LAST_ASKED.lock().ok().and_then(|a| *a);
+        self.settle();
+        let looks: Vec<usize> = self.merge_content.lock().map(|c| c.iter().filter(|c| dirty(&c.0)).map(|c| c.1).collect()).unwrap_or_default();
+        if let Ok(mut m) = self.merge_made.lock() {
+            m.retain(|m| !looks.contains(&m.1));
+        }
+        if let Ok(mut c) = self.merge_content.lock() {
+            c.retain(|c| !looks.contains(&c.1));
+        }
+        for of in [&PENDING[self.index], &SAME_SEEN[self.index]] {
+            if let Ok(mut p) = of.lock() {
+                let left = p.take();
+                drop(p);
+                self.retire(left);
+            }
+        }
+        let mut buf = Sixteen([0; 16]);
+        let current = self.merge_current.load(Relaxed);
+        if let Some(b) = asked {
+            buf.0[..12].copy_from_slice(&b);
+        } else if current == 0 || !mem::bytes(current, &mut buf.0[..12]) {
+            say(format_args!("state: mend: nothing asked for her yet: clean from her next outfit on"));
+            return;
+        }
+        let asked_at = buf.0.as_ptr() as u64;
+        let Some(pieces) = look_pieces(asked_at) else {
+            say(format_args!("state: mend: what she wears could not be read: clean from her next outfit on"));
+            return;
+        };
+        let rebuilt = !self.own_body(&pieces);
+        CLEANING.with(|c| c.set(true));
+        let made = self.clothes_merged(asked_at, rebuilt).map(|l| l as usize);
+        CLEANING.with(|c| c.set(false));
+        match made {
+            Some(look) if look != current => {
+                self.merge_current.store(look, Relaxed);
+                hold_look(self.index, look);
+                let_go(self.index, look, false);
+                if let Ok(mut last) = SHOWN_LAST.lock() {
+                    *last = None;
+                }
+                if let Ok(mut redo) = self.merge_redo.lock() {
+                    *redo = Some((look, std::time::Instant::now() + std::time::Duration::from_millis(300), 12));
+                }
+                say(format_args!("state: mend: what she wears is made again without it ({} looks let go): put on as soon as its files are in", looks.len()));
+            }
+            _ => say(format_args!("state: mend: what she wears needs no change ({} looks let go)", looks.len())),
         }
     }
 
@@ -3911,6 +3990,10 @@ unsafe extern "C" fn tick(_regs: *mut Regs) {
     if hair || outfit {
         LEADS[0].reset(hair, outfit);
     }
+    let taken = crate::states::taken();
+    if !taken.is_empty() {
+        LEADS[0].mended(&taken);
+    }
     crate::called::frame(false);
     crate::letters::frame();
     IN_TICK.store(false, Relaxed);
@@ -3941,6 +4024,7 @@ pub fn install(base: usize) -> Result<(), String> {
     hook::write_live(&patches)?;
     say(format_args!("{} hooks placed (dress, build, repeat filter, session, every frame)", patches.len()));
     crate::called::install(base);
+    known::install(base);
     crate::letters::install(base);
     crate::mirror::install(base);
     crate::states::install(base);
@@ -4424,6 +4508,12 @@ mod tests {
         lucia.states_of(made.clone(), Some(&live), &clothes, true, false);
         MAKING_AHEAD.with(|m| m.set(false));
         assert_eq!(*SCENE[0].lock().unwrap(), scene);
+        // Made again after a mend: none of the scene's, asked for with it or not.
+        CLEANING.with(|c| c.set(true));
+        assert_eq!(lucia.states_of(made.clone(), Some(&live), &asked, true, false), with_live);
+        CLEANING.with(|c| c.set(false));
+        assert!(SCENE[0].lock().unwrap().is_empty());
+        lucia.states_of(made.clone(), Some(&live), &asked, true, false);
         // No states: no dirt.
         assert_eq!(lucia.states_of(made.clone(), Some(&[]), &clothes, true, false), made);
         // States not readable.

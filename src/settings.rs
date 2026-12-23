@@ -34,7 +34,7 @@ static ROSTERS: [OnceLock<Vec<Character>>; LEADS] = [OnceLock::new(), OnceLock::
 pub fn roster(lead: usize) -> &'static [Character] {
     ROSTERS[lead].get_or_init(|| {
         let mut list = vec![Character { id: ["lucia", "jason"][lead], name: ["Lucia (herself)", "Jason (himself)"][lead], key: 0 }];
-        // Mandy's ReLove: Mandy alone for Lucia, Jason himself. (The others are ReCast's.)
+        // Mandy's ReLove: Mandy alone for Lucia, Jason himself.
         let others = if lead == 0 { &crate::roster::ALL[..1] } else { &crate::roster::MEN[..0] };
         list.extend(others.iter().map(|c| Character { id: c.0, name: c.1, key: c.2 }));
         list
