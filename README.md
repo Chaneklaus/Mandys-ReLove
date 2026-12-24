@@ -2,6 +2,9 @@
 
 A story-friendly GTA VI mod: Mandy takes Lucia's place, dressed for each scene.
 
+> [!NOTE]
+> Want to play as another character instead of Mandy? Try [ReCast](https://github.com/Chaneklaus/ReCast) instead.
+
 - Mandy's own face, body and facial animation, and her own way to stand, walk and run.
 - The game's exercise shows on her body.
 - She talks to people, fights and dodges as Lucia does. The voice is still Lucia's: the mod does not change any audio.
