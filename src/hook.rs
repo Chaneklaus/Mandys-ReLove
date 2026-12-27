@@ -8,19 +8,25 @@
 //! DLL comes in while the game runs. So every write here is made with all other threads of the
 //! process suspended and none of them inside the bytes being changed ([`write_live`]).
 
+#[cfg(windows)]
 use std::ffi::c_void;
 
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
+#[cfg(windows)]
 use windows_sys::Win32::System::Diagnostics::Debug::{
     CONTEXT, CONTEXT_CONTROL_AMD64, FlushInstructionCache, GetThreadContext,
 };
+#[cfg(windows)]
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
 };
+#[cfg(windows)]
 use windows_sys::Win32::System::Memory::{
     MEM_COMMIT, MEM_FREE, MEM_RESERVE, MEMORY_BASIC_INFORMATION, PAGE_EXECUTE_READ,
     PAGE_EXECUTE_READWRITE, PAGE_READWRITE, VirtualAlloc, VirtualProtect, VirtualQuery,
 };
+#[cfg(windows)]
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetCurrentProcessId, GetCurrentThreadId, OpenThread, ResumeThread,
     SuspendThread, THREAD_GET_CONTEXT, THREAD_QUERY_INFORMATION, THREAD_SUSPEND_RESUME,
@@ -43,7 +49,7 @@ pub struct Regs {
 }
 
 /// Called before the hooked code, with the saved registers.
-pub type Before = unsafe extern "C" fn(*mut Regs);
+pub type Before = unsafe extern "win64" fn(*mut Regs);
 
 /// Whether `code` (5 bytes at address `site`) is `call target`.
 pub fn is_call_to(code: &[u8], site: usize, target: usize) -> bool {
@@ -74,6 +80,7 @@ fn before_thunk(before: usize, replaced: &[u8], resume: usize) -> Vec<u8> {
     c
 }
 
+#[cfg(windows)]
 /// A fresh 64 KiB allocation within rel32 reach of `near_to`, read-write.
 fn alloc_near(near_to: usize) -> Result<*mut u8, String> {
     const GRANULE: usize = 0x1_0000;
@@ -124,6 +131,23 @@ fn alloc_near(near_to: usize) -> Result<*mut u8, String> {
 
 /// Our code on a fresh page near `near_to`, made executable.
 pub fn place(near_to: usize, code: &[u8]) -> Result<usize, String> {
+    #[cfg(any(not(windows), test))]
+    if let Some(h) = crate::pengvin::host() {
+        return h.place(code);
+    }
+    place_here(near_to, code)
+}
+
+#[cfg(not(windows))]
+fn place_here(_near_to: usize, _code: &[u8]) -> Result<usize, String> {
+    #[cfg(test)]
+    return Ok(crate::pengvin::tests::own_place(_near_to, _code));
+    #[cfg(not(test))]
+    Err("no runner to ask".into())
+}
+
+#[cfg(windows)]
+fn place_here(near_to: usize, code: &[u8]) -> Result<usize, String> {
     let page = alloc_near(near_to)?;
     // SAFETY: a fresh writable allocation of ours, 64 KiB.
     unsafe { std::ptr::copy_nonoverlapping(code.as_ptr(), page, code.len()) };
@@ -189,6 +213,7 @@ pub fn replace_entry(entry: usize, whole: &[u8], code: &[u8], what: &'static str
     Ok(Patch { at: entry, expected: whole[..5].to_vec(), new: jump, what })
 }
 
+#[cfg(windows)]
 #[repr(C, align(16))]
 struct AlignedContext(CONTEXT);
 
@@ -196,6 +221,20 @@ struct AlignedContext(CONTEXT);
 /// them stands inside the bytes being changed (else they are let go and it is tried again).
 /// Nothing is allocated while threads are suspended (one of them may hold the heap's lock).
 pub fn write_live(patches: &[Patch]) -> Result<(), String> {
+    #[cfg(any(not(windows), test))]
+    if let Some(h) = crate::pengvin::host() {
+        return h.write_patches(patches);
+    }
+    write_here(patches)
+}
+
+#[cfg(not(windows))]
+fn write_here(_: &[Patch]) -> Result<(), String> {
+    Err("no runner to ask".into())
+}
+
+#[cfg(windows)]
+fn write_here(patches: &[Patch]) -> Result<(), String> {
     for attempt in 0..50 {
         let threads = other_threads();
         let mut suspended: Vec<HANDLE> = Vec::with_capacity(threads.len());
@@ -244,6 +283,7 @@ pub fn write_live(patches: &[Patch]) -> Result<(), String> {
     Err("a game thread stood inside the code to be changed every time".into())
 }
 
+#[cfg(windows)]
 /// Writes one patch if the bytes are still the expected ones. No allocation.
 unsafe fn write_code(p: &Patch) -> Result<(), String> {
     let here = unsafe { std::slice::from_raw_parts(p.at as *const u8, p.expected.len()) };
@@ -264,6 +304,7 @@ unsafe fn write_code(p: &Patch) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(windows)]
 /// Handles of every other thread of this process, opened to suspend and read them.
 fn other_threads() -> Vec<HANDLE> {
     let mut out = Vec::with_capacity(512);

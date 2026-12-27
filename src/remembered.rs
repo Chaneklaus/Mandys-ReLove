@@ -24,8 +24,10 @@
 //! There Lucia still had the one picked last after a reset. Now she has Mandy's own (`owned`), the same
 //! as when it is picked at the salon: it is of the longest class, so the mirror starts from long hair.
 
+#[cfg(windows)]
 use std::ffi::c_void;
 
+#[cfg(windows)]
 use windows_sys::Win32::System::Memory::{MEMORY_BASIC_INFORMATION, VirtualQuery};
 
 use crate::mirror::{OURS, TRIED};
@@ -376,6 +378,11 @@ fn memory(base: usize) -> Option<(usize, Vec<u32>)> {
     if start < 0x1_0000 || start % 8 != 0 {
         return None;
     }
+    Some((start, words_from(start)))
+}
+
+#[cfg(windows)]
+fn words_from(start: usize) -> Vec<u32> {
     let mut words: Vec<u32> = Vec::new();
     let mut at = start;
     let mut whole = 0;
@@ -402,7 +409,37 @@ fn memory(base: usize) -> Option<(usize, Vec<u32>)> {
         words.extend(part.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])));
         at += size;
     }
-    Some((start, words))
+    words
+}
+
+/// Under PengVIn, by the system's own list: on as long as one range follows the other.
+#[cfg(not(windows))]
+fn words_from(start: usize) -> Vec<u32> {
+    const PART: usize = 0x1_0000;
+    let mut end = start;
+    for line in std::fs::read_to_string("/proc/self/maps").unwrap_or_default().lines() {
+        let Some((from, to)) = line.split(' ').next().and_then(|r| r.split_once('-')) else { continue };
+        let (Ok(from), Ok(to)) = (usize::from_str_radix(from, 16), usize::from_str_radix(to, 16)) else { continue };
+        if from <= end && end < to {
+            end = to;
+        }
+    }
+    let mut words: Vec<u32> = Vec::new();
+    let mut at = start;
+    while at < end.min(start + MOST) {
+        let mut part = vec![0u8; PART.min(end - at)];
+        // What cannot be read stays 0.
+        if !mem::bytes(at, &mut part) {
+            for (i, page) in part.chunks_mut(0x1000).enumerate() {
+                if !mem::bytes(at + i * 0x1000, page) {
+                    page.fill(0);
+                }
+            }
+        }
+        at += part.len();
+        words.extend(part.chunks_exact(4).map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]])));
+    }
+    words
 }
 
 /// After a Reset Hair: the salon and the mirror are to take Mandy's own hair for the one chosen last.

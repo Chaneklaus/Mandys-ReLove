@@ -1,0 +1,7 @@
+name = "Mandy's ReLove"
+version = "1.5.0"
+author = "Chaneklaus"
+description = "Mandy takes Lucia's place in the story, dressed for each scene. Experimental on Linux."
+abi = "1.0"
+library = "libmandys_relove.so"
+enabled = false

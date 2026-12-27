@@ -8,16 +8,20 @@
 //!   every winmm export is passed on to Windows' own winmm.dll (`exports`);
 //! - from Darner's `mods` folder (any name): the exports are then unused.
 //!
-//! The log is `protagonist-swap.log` beside this DLL.
+//! - under PengVIn, on Linux: a library of its own from the same source (`pengvin`).
+//!
+//! The log is `protagonist-swap.log` beside this DLL (under PengVIn: in the mod's data folder).
 
 #![allow(non_snake_case, static_mut_refs, clippy::missing_safety_doc)]
 
 
 mod anim;
 mod event;
+#[cfg(windows)]
 mod exports;
 mod fitness;
 mod hipwear;
+mod picked;
 mod called;
 mod hook;
 mod known;
@@ -27,53 +31,70 @@ mod men;
 mod menu;
 mod mirror;
 mod orders;
+#[cfg(any(not(windows), test))]
+mod pengvin;
 mod people;
 mod remembered;
+mod removal;
 mod roster;
 mod settings;
 mod slotnames;
 mod slots;
 mod states;
 mod style;
+mod sunburn;
 mod tile;
 mod waist;
 mod waistrigs;
 mod wears;
 mod zrox;
 
+#[cfg(windows)]
 use std::ffi::c_void;
 use std::io::Write;
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::time::Duration;
 
+#[cfg(windows)]
 use windows_sys::core::BOOL;
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::{HMODULE, SYSTEMTIME, TRUE};
+#[cfg(windows)]
 use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
+#[cfg(windows)]
 use windows_sys::Win32::System::LibraryLoader::{
     DisableThreadLibraryCalls, GetModuleFileNameW, GetModuleHandleW, GetProcAddress, LoadLibraryW,
 };
+#[cfg(windows)]
 use windows_sys::Win32::System::Memory::{
     MEMORY_BASIC_INFORMATION, MEM_COMMIT, PAGE_EXECUTE, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE,
     PAGE_EXECUTE_WRITECOPY, PAGE_GUARD, PAGE_NOACCESS, VirtualQuery,
 };
+#[cfg(windows)]
 use windows_sys::Win32::System::SystemInformation::{GetLocalTime, GetSystemDirectoryW};
+#[cfg(windows)]
 use windows_sys::Win32::System::SystemServices::DLL_PROCESS_ATTACH;
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::{GetLastError, ERROR_ALREADY_EXISTS};
+#[cfg(windows)]
 use windows_sys::Win32::System::Threading::{CreateMutexW, CreateThread, GetCurrentProcess, GetCurrentProcessId};
 
 
-const VERSION: &str = "alpha 2.0, Mandy's ReLove 1.4.1, Mandy's own animations; the game's dirt and make-up kept where the game has them; reset hair and outfit; her training shows; Mandy's other hairstyles; her picture in the races";
+const VERSION: &str = "alpha 2.0, Mandy's ReLove 1.5.0, Mandy's own animations; the game's dirt and make-up kept where the game has them; reset hair and outfit; her training shows; Mandy's other hairstyles; her picture in the races";
 
 /// The game this is for: game_scarlett_master.exe of the Xbox version 1.0.2.1, by its PE header.
+#[cfg(any(windows, test))]
 const GAME_MACHINE: u16 = 0x8664;
-const GAME_TIMESTAMP: u32 = 0x6AF7_83D4;
-const GAME_SIZE_OF_IMAGE: u32 = 0x0B06_D000;
+pub(crate) const GAME_TIMESTAMP: u32 = 0x6AF7_83D4;
+pub(crate) const GAME_SIZE_OF_IMAGE: u32 = 0x0B06_D000;
 
 /// This DLL's own path, and how it came in.
 pub(crate) static SELF_PATH: OnceLock<PathBuf> = OnceLock::new();
+#[cfg(windows)]
 static mut AS_PROXY: bool = false;
 
+#[cfg(windows)]
 #[no_mangle]
 pub unsafe extern "system" fn DllMain(module: HMODULE, reason: u32, _reserved: *mut c_void) -> BOOL {
     if reason == DLL_PROCESS_ATTACH {
@@ -103,6 +124,7 @@ pub unsafe extern "system" fn DllMain(module: HMODULE, reason: u32, _reserved: *
     TRUE
 }
 
+#[cfg(windows)]
 /// VISE plugin entry (VISE C ABI 1.1, sdk/include/vise.h), so that VISE loads this DLL from its
 /// `plugins` folder as `mandy-love.asi` on any runner VISE supports. The mod needs nothing from
 /// VISE: DllMain has already started it; this only tells VISE who it is and to keep it loaded.
@@ -112,6 +134,7 @@ pub struct ViseStrView {
     len: usize,
 }
 
+#[cfg(windows)]
 #[repr(C)]
 pub struct VisePluginInfo {
     size: u32,
@@ -122,6 +145,7 @@ pub struct VisePluginInfo {
     author: ViseStrView,
 }
 
+#[cfg(windows)]
 /// The first part of what VISE offers a plugin (vise_host_api_v1).
 #[repr(C)]
 struct ViseHost {
@@ -133,15 +157,24 @@ struct ViseHost {
     register_tick: Option<unsafe extern "C" fn(*mut c_void, unsafe extern "C" fn(*mut c_void, f64), *mut c_void, *mut [u32; 2]) -> i32>,
 }
 
+#[cfg(windows)]
 /// Every frame, on the game's script thread.
 unsafe extern "C" fn vise_tick(_user: *mut c_void, _seconds: f64) {
+    every_frame();
+}
+
+/// Every frame, on the game's script thread, whoever the runner is.
+pub(crate) fn every_frame() {
     wears::frame();
     states::frame();
     called::frame(true);
     // Reads Lucia's exercise stats; must run on the game's script thread.
     fitness::frame();
+    // The mod off: once Lucia is back, the game is asked to save.
+    removal::frame();
 }
 
+#[cfg(windows)]
 #[no_mangle]
 pub unsafe extern "C" fn vise_plugin_init(host: *const c_void, info: *mut VisePluginInfo) -> i32 {
     if info.is_null() {
@@ -168,9 +201,11 @@ pub unsafe extern "C" fn vise_plugin_init(host: *const c_void, info: *mut VisePl
     0 // VISE_OK
 }
 
+#[cfg(windows)]
 #[no_mangle]
 pub extern "C" fn vise_plugin_shutdown(_host: *const c_void) {}
 
+#[cfg(windows)]
 /// Fills `VS_SLOTS` from Windows' own winmm.dll, by full path (so not this DLL again).
 unsafe fn bind_real() {
     let mut dir = [0u16; 260];
@@ -197,6 +232,7 @@ unsafe fn bind_real() {
     }
 }
 
+#[cfg(windows)]
 fn module_path(module: HMODULE) -> PathBuf {
     let mut buf = [0u16; 1024];
     let n = unsafe { GetModuleFileNameW(module, buf.as_mut_ptr(), buf.len() as u32) } as usize;
@@ -206,21 +242,100 @@ fn module_path(module: HMODULE) -> PathBuf {
 /// One line at a time: the game's thread and the menu's both write.
 static LOG_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// The local time: year, month, day, hour, minute, second, thousandths.
+#[cfg(windows)]
+fn now() -> [u32; 7] {
+    // SAFETY: all zeroes is a value of this plain struct, which the call fills.
+    let mut t: SYSTEMTIME = unsafe { std::mem::zeroed() };
+    unsafe { GetLocalTime(&mut t) };
+    [t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, t.wMilliseconds].map(u32::from)
+}
+
+#[cfg(not(windows))]
+fn now() -> [u32; 7] {
+    /// `struct tm` of glibc: nine numbers, the zone's offset and its name.
+    #[repr(C)]
+    struct Tm {
+        n: [i32; 9],
+        rest: [usize; 2],
+    }
+    extern "C" {
+        fn localtime_r(time: *const i64, out: *mut Tm) -> *mut Tm;
+    }
+    let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    let (seconds, mut t) = (since.as_secs() as i64, Tm { n: [0; 9], rest: [0; 2] });
+    // SAFETY: a time and a struct of ours, as the C library has them.
+    unsafe { localtime_r(&seconds, &mut t) };
+    let [second, minute, hour, day, month, year, ..] = t.n.map(|n| n as u32);
+    [year + 1900, month + 1, day, hour, minute, second, since.subsec_millis()]
+}
+
 pub(crate) fn log(line: &str) {
     let Some(path) = SELF_PATH.get() else { return };
     let file = path.with_file_name("protagonist-swap.log");
     let _held = LOG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let mut t: SYSTEMTIME = unsafe { std::mem::zeroed() };
-    unsafe { GetLocalTime(&mut t) };
+    let [year, month, day, hour, minute, second, milli] = now();
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(file) {
         let _ = writeln!(
             f,
             "{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:03}  {line}",
-            t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond, t.wMilliseconds
+            year, month, day, hour, minute, second, milli
         );
     }
 }
 
+/// The first line of a run. The log starts anew once it has grown past 4 MB.
+pub(crate) fn log_starts(how: &str) {
+    if let Some(path) = SELF_PATH.get() {
+        let file = path.with_file_name("protagonist-swap.log");
+        if std::fs::metadata(&file).is_ok_and(|m| m.len() > 4 * 1024 * 1024) {
+            let _ = std::fs::remove_file(&file);
+        }
+    }
+    log(&format!("Protagonist Swap {VERSION} loaded {how} (pid {})", std::process::id()));
+}
+
+/// Every hook of the mod. `false`: the first ones could not be placed and the mod stays off.
+pub(crate) fn place_hooks(game: usize) -> bool {
+    match wears::install(game) {
+        Ok(()) => {
+            // Installed before a save is loaded; if their checks fail, the mod goes on without them.
+            fitness::install(game);
+            waist::install(game);
+            sunburn::install(game);
+            anim::start(game);
+            true
+        }
+        Err(e) => {
+            log(&format!("the hooks were NOT placed, the mod stays off: {e}"));
+            false
+        }
+    }
+}
+
+/// From now on, on the mod's own thread: the settings file, read again every second, and what is
+/// pressed in the runner's menu.
+pub(crate) fn keep_on() {
+    loop {
+        if let Some(line) = settings::reload() {
+            log(&line);
+        }
+        states::poll();
+        for _ in 0..10 {
+            #[cfg(any(not(windows), test))]
+            if pengvin::STOPPED.load(std::sync::atomic::Ordering::Relaxed) {
+                return;
+            }
+            settings::resets();
+            anim::step();
+            waist::step();
+            fitness::step();
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+
+#[cfg(windows)]
 unsafe extern "system" fn worker(_: *mut c_void) -> u32 {
     let host = module_path(std::ptr::null_mut());
     let how = if AS_PROXY {
@@ -229,18 +344,7 @@ unsafe extern "system" fn worker(_: *mut c_void) -> u32 {
     } else {
         "from a mods folder".to_string()
     };
-    // The log starts anew once it has grown past 4 MB.
-    if let Some(path) = SELF_PATH.get() {
-        let file = path.with_file_name("protagonist-swap.log");
-        if std::fs::metadata(&file).is_ok_and(|m| m.len() > 4 * 1024 * 1024) {
-            let _ = std::fs::remove_file(&file);
-        }
-    }
-    log(&format!(
-        "Protagonist Swap {VERSION} loaded {how}; host {} (pid {})",
-        host.display(),
-        GetCurrentProcessId()
-    ));
+    log_starts(&format!("{how}; host {}", host.display()));
     // 1.3.3: who else is in the process, for reports from other runners.
     log(&format!("runner: {}", runner_said()));
 
@@ -289,15 +393,7 @@ unsafe extern "system" fn worker(_: *mut c_void) -> u32 {
     for _ in 0..1200 {
         steady = if wears::code_ready(game) { steady + 1 } else { 0 };
         if steady >= 12 {
-            match wears::install(game) {
-                Ok(()) => {
-                    // Installed before a save is loaded; if their checks fail, the mod goes on without them.
-                    fitness::install(game);
-                    waist::install(game);
-                    anim::start(game)
-                }
-                Err(e) => log(&format!("the hooks were NOT placed, the mod stays off: {e}")),
-            }
+            place_hooks(game);
             break;
         }
         std::thread::sleep(Duration::from_millis(250));
@@ -306,21 +402,10 @@ unsafe extern "system" fn worker(_: *mut c_void) -> u32 {
         log("the game's code never looked as this build has it: the mod stays off");
     }
 
-    // From now on: the settings file, read again every second, and what is pressed in VISE's menu.
-    loop {
-        if let Some(line) = settings::reload() {
-            log(&line);
-        }
-        states::poll();
-        for _ in 0..10 {
-            settings::resets();
-            anim::step();
-            waist::step();
-            fitness::step();
-            std::thread::sleep(Duration::from_millis(100));
-        }
-    }
+    keep_on();
+    0
 }
+#[cfg(windows)]
 /// 1.3.3: what the search for the game saw that was not it, for the log.
 #[derive(Default)]
 struct Seen {
@@ -330,6 +415,7 @@ struct Seen {
     header_only: Option<usize>,
 }
 
+#[cfg(windows)]
 impl Seen {
     fn said(&self) -> Option<String> {
         if let Some(at) = self.header_only {
@@ -345,6 +431,7 @@ impl Seen {
     }
 }
 
+#[cfg(windows)]
 /// The runner, VISE and the game's module as Windows' loader knows them, for the log.
 unsafe fn runner_said() -> String {
     let named = |name: &str| {
@@ -357,6 +444,7 @@ unsafe fn runner_said() -> String {
     format!("{vise}; {game}")
 }
 
+#[cfg(windows)]
 /// Whether the image at `base` is a DLL of Windows' loader.
 unsafe fn is_dll(base: usize) -> bool {
     let mut buf = [0u16; 1024];
@@ -364,6 +452,7 @@ unsafe fn is_dll(base: usize) -> bool {
     n != 0 && String::from_utf16_lossy(&buf[..n.min(buf.len())]).to_ascii_lowercase().ends_with(".dll")
 }
 
+#[cfg(windows)]
 /// How the image at `base` is known to Windows' loader.
 unsafe fn image_named(base: usize) -> String {
     let mut buf = [0u16; 1024];
@@ -375,6 +464,7 @@ unsafe fn image_named(base: usize) -> String {
     }
 }
 
+#[cfg(windows)]
 /// 1.3.3: the start of an allocation that holds executable code and has this build's code at
 /// every hook's place, header or not (a runner may leave the header out or write its own).
 unsafe fn find_game_by_code() -> Option<usize> {
@@ -403,6 +493,7 @@ unsafe fn find_game_by_code() -> Option<usize> {
     None
 }
 
+#[cfg(windows)]
 /// Walks this process's memory for the start of a mapped image whose PE header is the game's.
 /// Headers are read with ReadProcessMemory, so a page that goes away meanwhile is only a failed
 /// read.
@@ -443,6 +534,7 @@ unsafe fn find_game(seen: &mut Seen) -> Option<usize> {
     None
 }
 
+#[cfg(windows)]
 /// The machine, timestamp and size of image of the PE header at `base`, if there is one.
 unsafe fn pe_header(process: *mut c_void, base: usize) -> Option<(u16, u32, u32)> {
     let mut h = [0u8; 0x400];
@@ -455,6 +547,7 @@ unsafe fn pe_header(process: *mut c_void, base: usize) -> Option<(u16, u32, u32)
     header_of(&h)
 }
 
+#[cfg(any(windows, test))]
 fn header_of(h: &[u8]) -> Option<(u16, u32, u32)> {
     if h.len() < 0x40 || &h[..2] != b"MZ" {
         return None;
@@ -468,6 +561,7 @@ fn header_of(h: &[u8]) -> Option<(u16, u32, u32)> {
     Some((u16_at(pe + 4), u32_at(pe + 8), u32_at(pe + 24 + 56)))
 }
 
+#[cfg(any(windows, test))]
 fn is_this_game(header: (u16, u32, u32)) -> bool {
     header == (GAME_MACHINE, GAME_TIMESTAMP, GAME_SIZE_OF_IMAGE)
 }

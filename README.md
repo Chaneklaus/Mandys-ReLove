@@ -6,9 +6,9 @@ A story-friendly GTA VI mod: Mandy takes Lucia's place, dressed for each scene.
 > Want to play as another character instead of Mandy? Try [ReCast](https://github.com/Chaneklaus/ReCast) instead.
 
 - Mandy's own face, body and facial animation, and her own way to stand, walk and run.
-- The game's exercise shows on her body.
+- The game's exercise shows on her body: muscle and weight.
 - She talks to people, fights and dodges as Lucia does. The voice is still Lucia's: the mod does not change any audio.
-- Hairstyles, hair colours and make-up from the salon, the mirror and the story show on Mandy.
+- Hairstyles, hair colours, make-up, nails and tattoos from the salon, the mirror, the studio and the story show on Mandy.
 - Mandy and Lucia change places: in the story, in their names, in the phone and on the map.
 - The outfit each moment of the story calls for: work, formal, sleep, disguises and everyday clothes.
 - Scene outfits change without showing the one before, in most cases.
@@ -25,6 +25,18 @@ It is based on [Mandy Love](https://github.com/Cosatal/Mandy-love) by Cosatal.
 - It is provided as it is, without warranty. Back up your saves and use it at your own risk.
 
 If you own any of the material and have a concern, please open an issue.
+
+## New in 1.5.0
+
+- Added: support for the Leonida Outfitters mod. The hairstyles, make-up, eyebrows, nails and tattoos you pick there now show on Mandy. Options you only look at in its menu no longer mix with what she wears.
+- Added: weight changes now show on Mandy's body too. Thanks to SireRoxas for the idea.
+- Added: a switch to keep Mandy's hairstyle, Lock Hairstyle, on the page Mandy's RL of VISE's menu. It is off by default. While it is on, she keeps the hairstyle and hair colour she had when you turned it on: hats, sleep, the story, the salon and the mirror do not change them. Loose hair can show through some hats.
+- Added: a button to uninstall the mod, Uninstall: Give Lucia Back, on the same page. It gives Lucia her own body back when you load your save, saves the game by itself, and tells you when you can delete the mod. It also repairs saves where Lucia is invisible. See "Removing the mod". Thanks to youcia190 for asking.
+- Fixed: Mandy's own tattoos could not be removed at the tattoo studio, they came back at once. They can now be removed like any other tattoo of the game.
+- Fixed: some things picked at the salon or the mirror, such as nails and certain hairstyles and colours, did not show on Mandy. What you pick there now takes the place of her own; if you pick nothing, she looks as before.
+- Fixed: with a sunburn, Mandy's torso and arms could have another skin tone than her face and legs, with a visible line at the hips. Thanks to ajookj2929-ctrl for the report.
+- Fixed: the button for what Lucia and Jason do together, such as a hug or a kiss, could be missing while Lucia is Mandy. Thanks to momen for the report.
+- Added: experimental support for Linux, with PengVIn. It is made from the same source. See "Install on Linux". Thanks to sjsvip25-oss for the request and to LouislordtoA9 for testing it.
 
 ## New in 1.4.1
 
@@ -91,7 +103,9 @@ If you own any of the material and have a concern, please open an issue.
 
 ## Tested with
 
-Only one computer: the Xbox version 1.0.2.1, vodka 0.9.0 and VISE 0.4.0, with an NVIDIA card. On any other game version the mod finds that the code differs and stays off.
+Only one computer: the Xbox version 1.0.2.1, vodka 0.9.0 and VISE 0.9.10, with an NVIDIA card. On any other game version the mod finds that the code differs and stays off.
+
+The Linux version was tried in the game by one user, LouislordtoA9, with PengVIn and an earlier build. The author cannot test it. Reports are welcome.
 
 ## Known limits
 
@@ -100,7 +114,6 @@ Only one computer: the Xbox version 1.0.2.1, vodka 0.9.0 and VISE 0.4.0, with an
 - The small face on the mission card still shows Lucia. The game has no picture of Mandy in that style.
 - In races and golf Mandy's picture is round, unlike the others.
 - Her skin can still show at some point with a few very tight, low shorts.
-- Weight gained in the game has not been tested on her.
 - If something goes wrong with Mandy's model, `lucia_body = own` goes back to Lucia's model in Mandy's look, from the next load.
 
 ## Install
@@ -110,23 +123,43 @@ Back up your saves first. Then copy into the folder of VODKA:
 - `mod/mandy-love.asi` into `plugins`.
 - `menu/mandys-relove-reset.luau` into `scripts`. It is for the page Mandy's RL; the rest of the mod works without it.
 
-In the zip of the release they are already in `plugins` and `scripts`. The settings are in `protagonist-swap.ini`, written beside it on the first run.
+In the download they are already in `plugins` and `scripts`: in the zip for Windows, or in the folder `Windows` of the zip with both systems. The settings are in `protagonist-swap.ini`, written beside it on the first run.
+
+## Install on Linux
+
+Experimental. It needs a PengVIn version with mod support (its Mods tab), and the Xbox version 1.0.2.1.
+
+1. Back up your saves and close the game.
+2. In the PengVIn Launcher, open the Mods tab and choose a mods folder, if you have none yet.
+3. Copy the folder `mandys-relove` into that mods folder. It is in the zip for Linux, or in the folder `Linux` of the zip with both systems.
+4. In the Mods tab, switch on Mandy's ReLove and start the game.
+
+Do not use the files for Windows: PengVIn does not load `.asi` files. The switches and the two resets are in the game under Pause, Settings, PengVIn, Mods. The settings file and the log are in `.pengvin/data/mandys-relove/` inside the mods folder.
+
+Do not use it together with another mod that changes Lucia into someone else.
 
 ## Removing the mod
 
-Do not just delete the file: your save has Mandy's body in it, and without the mod Lucia would be invisible. If that already happened, put the mod back and follow these steps.
+Do not just delete the files: your saves have Mandy's body in them, and without the mod Lucia would be invisible. If that already happened, nothing is lost: put the mod back and follow these steps.
 
 1. Back up your saves.
-2. Set `mod = off` in `protagonist-swap.ini`, with the game closed. If the file is not there, start the game once with the mod, close it, and look again.
-3. Load your save and play as Lucia. Wait about a minute, then change her clothes at the wardrobe.
-4. Open `protagonist-swap.log`, beside the mod, and find the last line with `removal:`. It must say the body is `Lucia's own`. If it does not, change her clothes again and look once more.
-5. Save in a new slot, close the game and remove the mod.
+2. In the game, open VISE's menu, go to Extensions & Custom Menus > Mandy's RL and press **Uninstall: Give Lucia Back**. On Linux the button is on the mod's page in PengVIn's settings.
+3. Save your game and load that save. If Lucia is already invisible, just load it.
+4. Play as Lucia and wait, about half a minute. When she has her own body back the game saves by itself, in the autosave, and tells you "Saved. You can delete the mod now." If it cannot save, for example in a mission, it asks you to save by hand. If nothing happens in a minute, change her clothes at the wardrobe.
+5. Do you have other saves you want to keep? **They still have Mandy's body, and without the mod Lucia is invisible in them.** Load each one, wait until Lucia is back and save it by hand too. Do the one you play last, because each of them replaces the autosave.
+6. Close the game and delete the mod: `mandy-love.asi`, `protagonist-swap.ini`, `protagonist-swap.log` and `protagonist-swap-lucia-hair.txt` from the folder you put the mod in, and `mandys-relove-reset.luau` from `scripts`.
 
-Do not go by how she looks: with the mod there she looks right also when a save made then would not be clean. Her hairstyle and make-up go back to Lucia's own.
+Changed your mind, or the mod does nothing after installing it again? Press **Turn the Mod On Again** and load your save. It takes the place of the uninstall button while the mod is off. On Linux both buttons are always there.
+
+Without VISE's menu: close the game, set `mod = off` in `protagonist-swap.ini`, beside the mod, and go on from step 3. To check it, look in `protagonist-swap.log` for the last line with `removal:`. It must say that a save made after Lucia was back has ended.
+
+Do not go by how she looks: with the mod there she looks right also when a save made then would not be clean. Her hairstyle and make-up can go back to Lucia's own. The mod changes no other file of the game, of VODKA or of VISE.
 
 ## Build
 
 `cargo build --release --locked` (Rust; with the GNU toolchain, MinGW-w64 in the PATH). Rename `target/release/protagonist_swap.dll` to `mandy-love.asi`.
+
+On Linux the same command makes `target/release/libprotagonist_swap.so`. Rename it to `libmandys_relove.so`, beside `mod/pengvin/mandys-relove/mod.toml`.
 
 ## Licence and credits
 
@@ -138,5 +171,6 @@ GPL-3.0-or-later, see `LICENSE`. You may use, change and share it, with the sour
 - [Modmee Character Editor](https://github.com/Modmee/modmee-character-editor): the way clothes are put on another character.
 - Darner (TrustNo1 and contributors): the hooks in `src/hook.rs`.
 - Menyoo DX12 (joeplenty): the character keys.
+- PengVIn: the interface its mods use, which `src/pengvin.rs` follows.
 
-Thanks for the reports, help and suggestions: Ashcrow0, StechnerX, LouislordtoA9, sandersonie-bit, SireRoxas, llamamanguysays, NavishCL, StaticalstarYT, hammadhtareen-arch, EndoStaticYT, minus10intelligence, tmntanno, Guanzhw, nickolasdeluca, mcmax92, manderson1356, Wesker, meisterinno, ghoeress, momen, gqsak, DrDrinks, Zansteria, frankjsl1998 and iRiddler.
+Thanks for the reports, help and suggestions: Ashcrow0, StechnerX, LouislordtoA9, sandersonie-bit, SireRoxas, llamamanguysays, NavishCL, StaticalstarYT, hammadhtareen-arch, EndoStaticYT, minus10intelligence, tmntanno, Guanzhw, nickolasdeluca, mcmax92, manderson1356, Wesker, meisterinno, ghoeress, momen, gqsak, DrDrinks, Zansteria, frankjsl1998, iRiddler, ajookj2929-ctrl, youcia190 and sjsvip25-oss.

@@ -1,6 +1,6 @@
 [package]
 name = "protagonist-swap"
-version = "1.4.1"
+version = "1.5.0"
 edition = "2021"
 description = "Protagonist Swap Mod: Lucia or Jason plays as a side character (standalone DLL)"
 license = "GPL-3.0-or-later"
@@ -9,7 +9,7 @@ publish = false
 [lib]
 crate-type = ["cdylib"]
 
-[dependencies]
+[target.'cfg(windows)'.dependencies]
 windows-sys = { version = "=0.61.2", features = [
     "Win32_Foundation",
     "Win32_Security",

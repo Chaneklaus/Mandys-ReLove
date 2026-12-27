@@ -46,6 +46,12 @@ fn pick_root<'a>(beside: &'a std::path::Path, vise: Option<&'a std::path::Path>,
 }
 
 /// The folder of VISE's core, if VISE is in this process.
+#[cfg(not(windows))]
+fn vise_root() -> Option<PathBuf> {
+    None
+}
+
+#[cfg(windows)]
 fn vise_root() -> Option<PathBuf> {
     use windows_sys::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleW};
     let name: Vec<u16> = "vise_core.dll".encode_utf16().chain([0]).collect();

@@ -4,11 +4,13 @@
 //! The hook runs on the game's worker threads, several at once: it takes no lock, allocates
 //! nothing and writes no log. What it reads from the mod is mirrored in atomics.
 
+#[cfg(windows)]
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, AtomicU64, AtomicUsize, Ordering::{Acquire, Relaxed, Release}};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+#[cfg(windows)]
 use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc};
 
 use crate::hook::{self, Regs};
@@ -383,6 +385,9 @@ pub fn wanted(plan: &Plan, sw: Switches, style: usize) -> (Vec<(u16, u16)>, u64,
 pub fn make_copy(record: &[u8; GROUP_SIZE], table: &[u8]) -> Option<(usize, usize)> {
     let size = (GROUP_SIZE + table.len() + 0xfff) & !0xfff;
     // SAFETY: a fresh allocation, never freed: bodies may hold the copy as long as the game runs.
+    #[cfg(not(windows))]
+    let at = unsafe { std::alloc::alloc_zeroed(std::alloc::Layout::from_size_align(size, 0x1000).ok()?) } as usize;
+    #[cfg(windows)]
     let at = unsafe { VirtualAlloc(std::ptr::null::<c_void>(), size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) } as usize;
     if at == 0 {
         return None;
@@ -469,7 +474,7 @@ pub fn decide(name: u32, current: u64, copy: u64, as_mandy: impl FnOnce() -> boo
 }
 
 /// Runs on the game's worker threads: no lock, no allocation, no log, no system call.
-unsafe extern "C" fn walk_group(regs: *mut Regs) {
+unsafe extern "win64" fn walk_group(regs: *mut Regs) {
     let copy = COPY.load(Acquire) as u64;
     let obj = unsafe { (*regs).rcx };
     if copy == 0 || !plausible(obj) {

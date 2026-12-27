@@ -1,10 +1,14 @@
 //! Reads of the game's memory that fail instead of faulting (as in the Vicky mod's playermodel.rs).
 
+#[cfg(windows)]
 use std::ffi::c_void;
 
+#[cfg(windows)]
 use windows_sys::Win32::System::Diagnostics::Debug::ReadProcessMemory;
+#[cfg(windows)]
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
 
+#[cfg(windows)]
 pub fn bytes(address: usize, out: &mut [u8]) -> bool {
     if address < 0x1_0000 {
         return false;
@@ -28,8 +32,37 @@ pub fn u32(address: usize) -> Option<u32> {
     bytes(address, &mut b).then(|| u32::from_le_bytes(b))
 }
 
+#[cfg(not(windows))]
+pub fn bytes(address: usize, out: &mut [u8]) -> bool {
+    #[cfg(test)]
+    if crate::pengvin::host().is_none() {
+        return crate::pengvin::tests::own_read(address, out);
+    }
+    address >= 0x1_0000 && crate::pengvin::host().is_some_and(|h| h.read(address, out))
+}
+
+#[cfg(not(windows))]
+fn write(address: usize, bytes: &[u8]) -> bool {
+    #[cfg(test)]
+    if crate::pengvin::host().is_none() {
+        return crate::pengvin::tests::own_write(address, bytes);
+    }
+    crate::pengvin::host().is_some_and(|h| h.write(address, bytes))
+}
+
+#[cfg(not(windows))]
+pub fn write_u32(address: usize, value: u32) -> bool {
+    write(address, &value.to_le_bytes())
+}
+
+#[cfg(not(windows))]
+pub fn write_u64(address: usize, value: u64) -> bool {
+    write(address, &value.to_le_bytes())
+}
+
 /// Writes `value` at `address` in our own process; false when the place cannot be written (a
 /// write that fails instead of faulting).
+#[cfg(windows)]
 pub fn write_u32(address: usize, value: u32) -> bool {
     let mut done = 0usize;
     // SAFETY: a write within our own process, of four bytes of ours.
@@ -40,6 +73,7 @@ pub fn write_u32(address: usize, value: u32) -> bool {
 }
 
 /// As `write_u32`, of eight bytes.
+#[cfg(windows)]
 pub fn write_u64(address: usize, value: u64) -> bool {
     let mut done = 0usize;
     // SAFETY: a write within our own process, of eight bytes of ours.

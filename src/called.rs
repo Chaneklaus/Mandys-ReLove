@@ -332,7 +332,7 @@ fn words_at(address: usize) -> Option<String> {
 /// The entry of a text. The texts' lock must be held.
 unsafe fn entry(base: usize, label: u32) -> Option<usize> {
     // SAFETY: the routine named above, called as the game's "does this text exist" and VISE do.
-    let find: unsafe extern "C" fn(*mut u64, u32, u8, u64) -> usize = unsafe { std::mem::transmute(base + FIND_ENTRY) };
+    let find: unsafe extern "win64" fn(*mut u64, u32, u8, u64) -> usize = unsafe { std::mem::transmute(base + FIND_ENTRY) };
     let mut from = 0xffff_ffff_0000_0000u64;
     let found = unsafe { find(&mut from, label, 1, 0) };
     (found != 0 && mem::u64(mem::u64(found)? as usize + 8)? == (base + GET_WORDS) as u64).then_some(found)
@@ -418,8 +418,8 @@ impl Names {
             self.all.extend(more);
         }
         // SAFETY: the two routines named above, called as the game calls them, on its own thread.
-        let lock: unsafe extern "C" fn(usize) = unsafe { std::mem::transmute(base + LOCK) };
-        let unlock: unsafe extern "C" fn(usize) = unsafe { std::mem::transmute(base + UNLOCK) };
+        let lock: unsafe extern "win64" fn(usize) = unsafe { std::mem::transmute(base + LOCK) };
+        let unlock: unsafe extern "win64" fn(usize) = unsafe { std::mem::transmute(base + UNLOCK) };
         unsafe { lock(base + TEXT_LOCK) };
         if self.at == 0 {
             self.changed = 0;
@@ -530,7 +530,7 @@ impl Kept {
             return;
         }
         // SAFETY: as the game calls it, with a handle of its own; it only reads.
-        let is_in: unsafe extern "C" fn(u32) -> u8 = unsafe { std::mem::transmute(base + IS_IN) };
+        let is_in: unsafe extern "win64" fn(u32) -> u8 = unsafe { std::mem::transmute(base + IS_IN) };
         for kept in &mut self.all {
             let now = unsafe { is_in(kept.1) } != 0;
             if now != kept.2 {
@@ -558,7 +558,7 @@ unsafe fn load(base: usize, picture: u64) -> u32 {
     let one = OneKey { keys: &picture, count: 1, key: picture };
     let mut handle = NO_HANDLE;
     // SAFETY: its bytes were checked in `install`; it copies the keys.
-    let load: unsafe extern "C" fn(*mut u32, *const OneKey, u8, u8, u8) -> usize = unsafe { std::mem::transmute(base + LOAD) };
+    let load: unsafe extern "win64" fn(*mut u32, *const OneKey, u8, u8, u8) -> usize = unsafe { std::mem::transmute(base + LOAD) };
     unsafe { load(&mut handle, &one, 3, 6, 0) };
     handle
 }
@@ -611,7 +611,7 @@ struct OneKey {
 }
 
 /// A frame's picture is about to be loaded: the one to be shown is, in its place.
-unsafe extern "C" fn picture_loaded(regs: *mut Regs) {
+unsafe extern "win64" fn picture_loaded(regs: *mut Regs) {
     let regs = unsafe { &mut *regs };
     let list = regs.rdx as usize;
     if mem::u32(list + 8) != Some(1) {
@@ -858,7 +858,7 @@ mod tests {
         let resume = hook::place(near, &back).unwrap();
         let code = hook::place(near, &change_over(PAIRS.as_ptr() as usize, resume)).unwrap();
         // SAFETY: the code just made, with the argument it takes.
-        let find: unsafe extern "system" fn(u64) -> u64 = unsafe { std::mem::transmute(code) };
+        let find: unsafe extern "win64" fn(u64) -> u64 = unsafe { std::mem::transmute(code) };
         let women = roster::ALL.iter().map(|c| c.2).chain([0]);
         for key in women.flat_map(|w| roster::MEN.iter().map(|c| c.2).chain([0]).map(move |m| [w, m])) {
             pictures(key);

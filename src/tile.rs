@@ -15,9 +15,11 @@
 //! finds a picture (`called::FIND_PICTURE`): it files what it loads under the key asked for and takes
 //! it out under the key of what was found, so that was good for the first menu opened only.
 
+#[cfg(windows)]
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering::Relaxed};
 
+#[cfg(windows)]
 use windows_sys::Win32::System::Memory::{MEM_COMMIT, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc};
 
 use crate::hook::{self, Regs};
@@ -34,7 +36,9 @@ const MANNEQUIN: u32 = 0xc803_c0b1;
 /// when `names` is on, 2 when `map_letter` is and 8 when `fitness` is (0: not said yet). At +20: 64, with 1 to
 /// 16 for the switches of the animations (`anim::step`), 32 for the gestures (never set)
 /// and 128 for the special walks; at +24 the walk chosen (0: auto), at +28 the one in use (0: none yet).
+#[cfg(windows)]
 const PAGE: usize = 0x4d52_4c00_0000;
+#[cfg(windows)]
 const MARK: u32 = 0x5944_4e4d;
 
 static BOARD: AtomicUsize = AtomicUsize::new(0);
@@ -46,7 +50,7 @@ fn pictured(hairstyle: u32, mandy: impl FnOnce() -> bool) -> u32 {
 }
 
 /// Before the one call of `ASK`.
-unsafe extern "C" fn asked(regs: *mut Regs) {
+unsafe extern "win64" fn asked(regs: *mut Regs) {
     let regs = unsafe { &mut *regs };
     let hairstyle = regs.r9 as u32;
     let shown = pictured(hairstyle, wears::mandy_played);
@@ -66,6 +70,11 @@ pub fn install(base: usize) {
     }
 }
 
+/// Only VISE reads the page; under PengVIn the switches are in its own settings.
+#[cfg(not(windows))]
+fn board() {}
+
+#[cfg(windows)]
 fn board() {
     // SAFETY: a page of our own at a free address, or none.
     let page = unsafe { VirtualAlloc(PAGE as *const c_void, 0x1000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE) } as usize;
@@ -81,12 +90,21 @@ fn board() {
     BOARD.store(page, Relaxed);
 }
 
-/// How the two switches of the mod's page are to be shown (`settings::resets`).
-pub fn switches(names: bool, map_letter: bool, fitness: bool) {
+/// How the switches of the mod's page are to be shown (`settings::resets`).
+pub fn switches(names: bool, map_letter: bool, fitness: bool, hair_lock: bool, off: bool) {
     let board = BOARD.load(Relaxed);
     if board != 0 {
         // SAFETY: our page, never freed.
-        unsafe { (*((board + 16) as *const AtomicU32)).store(4 | u32::from(names) | u32::from(map_letter) << 1 | u32::from(fitness) << 3, Relaxed) };
+        unsafe { (*((board + 16) as *const AtomicU32)).store(4 | u32::from(names) | u32::from(map_letter) << 1 | u32::from(fitness) << 3 | u32::from(hair_lock) << 4 | u32::from(off) << 5, Relaxed) };
+    }
+}
+
+/// What the player is to be told (`removal`).
+pub fn notice(now: u32) {
+    let board = BOARD.load(Relaxed);
+    if board != 0 {
+        // SAFETY: our page, never freed.
+        unsafe { (*((board + 32) as *const AtomicU32)).store(now, Relaxed) };
     }
 }
 
@@ -106,6 +124,7 @@ pub fn anim_board(bits: u32, chosen: u32, in_use: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
     use crate::mem;
 
     #[test]
@@ -117,28 +136,40 @@ mod tests {
         }
     }
 
+    #[cfg(windows)]
     #[test]
     fn what_the_script_reads() {
         board();
         let read = || [0, 4, 8, 12, 16].map(|i| mem::u32(PAGE + i));
         assert_eq!(read(), [Some(MARK), Some(2), Some(0), Some(0), Some(0)]);
-        switches(false, true, false);
+        switches(false, true, false, false, false);
         assert_eq!(read(), [Some(MARK), Some(2), Some(0), Some(0), Some(6)]);
         // Her training is bit 8.
-        switches(true, false, true);
+        switches(true, false, true, false, false);
         assert_eq!(read()[4], Some(13));
-        switches(false, true, false);
+        // The hairstyle that stays, bit 16.
+        switches(true, false, false, true, false);
+        assert_eq!(read()[4], Some(21));
+        // The mod off, or to be off from the next load, bit 32: which of its two buttons the page has.
+        switches(true, false, false, true, true);
+        assert_eq!(read()[4], Some(53));
+        switches(false, true, false, false, false);
         anim_board(64 | 1 | 32, 0, 3);
         assert_eq!([20, 24, 28].map(|i| mem::u32(PAGE + i)), [Some(97), Some(0), Some(3)]);
         assert_eq!(read()[4], Some(6));
         // The special walks have their own bit.
         anim_board(64 | 128 | 2, 1, 1);
         assert_eq!(mem::u32(PAGE + 20), Some(194));
+        notice(0x103);
+        assert_eq!((mem::u32(PAGE + 32), mem::u32(PAGE + 28)), (Some(0x103), Some(1)));
         // The script has the same address and mark, and no picture any more.
         let script = include_str!("../menu/mandys-relove-reset.luau");
         for needed in [format!("0x{PAGE:012X}"), format!("0x{MARK:08X}")] {
             assert!(script.contains(&needed), "{needed}");
         }
         assert!(!script.contains("picture_load"));
+        for (i, words) in crate::removal::NOTICES.iter().enumerate() {
+            assert!(script.contains(&format!("[{}] = \"{words}\"", i + 1)), "{words}");
+        }
     }
 }

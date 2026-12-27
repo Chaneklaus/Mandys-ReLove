@@ -12,6 +12,7 @@
 //! 1.3.5: two switches on the same page, for the settings `names` and `map_letter` (`Switch`).
 //!
 //! 1.4.0: two more, for Mandy's own animations (`anim`) and the game's exercise on her (`fitness`).
+//! 1.5.0: one more, for the hairstyle that stays (`hair_lock`).
 
 use std::time::SystemTime;
 
@@ -20,6 +21,8 @@ use std::time::SystemTime;
 pub struct Asked {
     pub hair: bool,
     pub outfit: bool,
+    /// The mod off, or on again, from the next load (`removal`).
+    pub turn_mod: Option<bool>,
     /// A switch of the page, and what it was turned to.
     pub switch: Option<(Switch, bool)>,
 }
@@ -31,6 +34,7 @@ pub enum Switch {
     MapLetter,
     AnimOwn,
     Fitness,
+    HairLock,
 }
 
 impl Asked {
@@ -107,9 +111,15 @@ fn parse(text: &str) -> Option<Asked> {
         Some("map_letter") => Some(Switch::MapLetter),
         Some("anim_own") => Some(Switch::AnimOwn),
         Some("fitness") => Some(Switch::Fitness),
+        Some("hair_lock") => Some(Switch::HairLock),
         _ => None,
     };
-    Some(Asked { hair: item == Some("reset_hair"), outfit: item == Some("reset_outfit"), switch: switch.zip(on) })
+    let turn_mod = match item {
+        Some("mod_off") => Some(false),
+        Some("mod_on") => Some(true),
+        _ => None,
+    };
+    Some(Asked { hair: item == Some("reset_hair"), outfit: item == Some("reset_outfit"), turn_mod, switch: switch.zip(on) })
 }
 
 #[cfg(test)]
@@ -119,7 +129,7 @@ mod tests {
 
     const HAIR: Asked = Asked { hair: true, ..NONE };
     const OUTFIT: Asked = Asked { outfit: true, ..NONE };
-    const NONE: Asked = Asked { hair: false, outfit: false, switch: None };
+    const NONE: Asked = Asked { hair: false, outfit: false, turn_mod: None, switch: None };
 
     fn at(s: u64, asked: Asked) -> Read {
         Some((SystemTime::UNIX_EPOCH + Duration::from_secs(s), Some(asked)))
@@ -131,6 +141,8 @@ mod tests {
         let file = "{\n  \"seq\": 44,\n  \"menu_id\": \"mandys_relove\",\n  \"item_id\": \"reset_outfit\",\n  \"type\": \"action\",\n  \"value\": false\n}\n";
         assert_eq!(parse(file), Some(OUTFIT));
         assert_eq!(parse(&file.replace("reset_outfit", "reset_hair")), Some(HAIR));
+        assert_eq!(parse(&file.replace("reset_outfit", "mod_off")), Some(Asked { turn_mod: Some(false), ..NONE }));
+        assert_eq!(parse(&file.replace("reset_outfit", "mod_on")), Some(Asked { turn_mod: Some(true), ..NONE }));
         assert_eq!(parse(&file.replace("mandys_relove", "another")), Some(NONE));
         assert_eq!(parse(&file[..40]), None);
         assert_eq!(parse(""), None);
@@ -151,12 +163,12 @@ mod tests {
         assert!(script.contains("\"names\"") && script.contains("\"map_letter\""));
     }
 
-    /// 1.4.0: the page has six items, one switch for all the animations among them. A press of one it had
+    /// 1.4.0: the page has eight items (1.5.0), one switch for all the animations among them. A press of one it had
     /// in an earlier build asks for nothing.
     #[test]
-    fn the_page_has_six_items() {
+    fn the_page_has_eight_items() {
         let file = "{\n  \"seq\": 9,\n  \"menu_id\": \"mandys_relove\",\n  \"item_id\": \"ID\",\n  \"type\": \"toggle\",\n  \"value\": true\n}\n";
-        for (id, which) in [("anim_own", Switch::AnimOwn), ("fitness", Switch::Fitness)] {
+        for (id, which) in [("anim_own", Switch::AnimOwn), ("fitness", Switch::Fitness), ("hair_lock", Switch::HairLock)] {
             assert_eq!(parse(&file.replace("ID", id)), Some(Asked { switch: Some((which, true)), ..NONE }), "{id}");
             assert_eq!(parse(&file.replace("ID", id).replace("true", "false")), Some(Asked { switch: Some((which, false)), ..NONE }));
         }
@@ -164,10 +176,16 @@ mod tests {
             assert_eq!(parse(&file.replace("ID", id)), Some(NONE), "{id}");
         }
         let script = include_str!("../menu/mandys-relove-reset.luau");
-        let items = ["reset_hair", "reset_outfit", "names", "map_letter", "fitness", "anim_own"];
+        let items = ["reset_hair", "reset_outfit", "names", "map_letter", "fitness", "hair_lock", "anim_own"];
         let places: Vec<usize> = items.iter().map(|id| script.find(&format!("\"{id}\",\n")).unwrap_or_else(|| script.find(&format!("\"{id}\",\r\n")).unwrap())).collect();
         assert!(places.is_sorted());
-        assert_eq!(script.matches("page:add_").count(), items.len());
+        // And the button that takes the mod off or turns it on: one of the two, put in at one place.
+        assert_eq!(script.matches("page:add_").count(), items.len() + 1);
+        for (id, on) in [("mod_off", false), ("mod_on", true)] {
+            assert_eq!(script.matches(&format!("id = \"{id}\"")).count(), 1);
+            assert_eq!(parse(&file.replace("ID", id).replace("toggle", "action")), Some(Asked { turn_mod: Some(on), ..NONE }), "{id}");
+        }
+        assert_eq!(script.matches("show_button(if bit32.btest(on, 32) then TURN_ON else TAKE_OFF)").count(), 1);
     }
 
     /// What an earlier run of the game left is not done again, and the first press after it is done,

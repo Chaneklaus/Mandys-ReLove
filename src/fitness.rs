@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, AtomicU8, A
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+#[cfg(windows)]
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 
 use crate::hook::{self, Patch, Regs};
@@ -21,6 +22,8 @@ const MUSCLE: [u32; 7] = [0xe321_3548, 0xd3dd_051d, 0x595d_fcfc, 0x7a9c_f563, 0x
 const MUSCLE_RELIEF: [u32; 7] = [0x16e8_4506, 0x5b2c_9644, 0xad22_b2c5, 0x68fc_27fb, 0xb81f_a1e0, 0x0b4d_677a, 0x88b3_7d85];
 /// The weight pieces of the exercise, and the plain one (`LUCIA_PLAIN`).
 const WEIGHT: [u32; 3] = [0x0493_f95d, 0x22a1_5897, 0x29a6_278b];
+/// Their relief names, in the same order: the first is the plain skin itself.
+const WEIGHT_RELIEF: [u32; 3] = [0x14ef_97da, 0x4d52_e4c1, 0x4527_95e0];
 const LUCIA_PLAIN: u32 = 0x9d40_f390;
 
 const MANDY_TORSO: u32 = 0x806b_7d17;
@@ -31,6 +34,8 @@ const LUCIA_LEGS: u32 = 0x07d2_7af3;
 const MANDY_SHAPE: [u32; 4] = [0x75d9_6b01, 0xca9a_0cef, 0xba26_c63b, 0xe180_d739];
 /// Her weight pieces that `GROWN` takes the place of.
 const MANDY_WEIGHT: [u32; 3] = [0xe50b_1137, 0x78db_dd55, 0x1959_e557];
+/// The weight of her calves: gives way only where weight is gained (`HEAVIER`).
+const MANDY_CALVES: u32 = 0xe2cf_81e3;
 
 /// The piece of her hip width, and her head, which tells her body from others.
 const MANDY_HIPS: u32 = 0xe989_04df;
@@ -91,6 +96,30 @@ const GROWN: [Grown; 14] = [
     Grown { zone: "forearms", list: ZONE, hers: 2, to: [(2, 0x57ce_caa5), (2, 0x57ce_caa5), (4, 0x015c_9bc2), (4, 0x015c_9bc2), (6, 0xdb3a_1eea)] },
     Grown { zone: "triceps", list: ZONE, hers: 0, to: [(0, 0xcd4a_be0e), (0, 0xcd4a_be0e), (4, 0x4f01_f94b), (6, 0xa8fd_2b0c), (6, 0xa8fd_2b0c)] },
 ];
+/// The rows of `GROWN` that `HEAVIER` takes the place of.
+const GROWN_WEIGHT: std::ops::Range<usize> = 1..4;
+/// Her weight where Lucia gains some: with muscle 1 and 2, and weight alone 1 to 3. What Lucia's pieces add to her own
+/// plain one is added to Mandy's, zone by zone; her muscle, bust and hip width stay as they are.
+#[rustfmt::skip]
+const HEAVIER: [Grown; 12] = [
+    Grown { zone: "back, weight", list: ZONE, hers: 0, to: [(1, 0x653b_05d9), (1, 0x653b_05d9), (1, 0x653b_05d9), (2, 0x0d0f_56ab), (3, 0xdc9b_6ddc)] },
+    Grown { zone: "belly, weight", list: ZONE, hers: 0, to: [(1, 0x8171_66de), (1, 0x8171_66de), (1, 0x8171_66de), (2, 0x0d30_7d0a), (3, 0x4d38_7c45)] },
+    Grown { zone: "glutes, weight", list: ZONE, hers: 2, to: [(4, 0x92f8_9fb4), (4, 0x92f8_9fb4), (4, 0x92f8_9fb4), (4, 0x92f8_9fb4), (5, 0xed98_5612)] },
+    Grown { zone: "calves, weight", list: ZONE, hers: 2, to: [(3, 0xce78_e060), (3, 0xce78_e060), (3, 0xce78_e060), (4, 0xc5c0_500f), (6, 0x5438_eaee)] },
+    Grown { zone: "chest, weight", list: ZONE, hers: 0, to: [(1, 0xddea_5017), (1, 0xddea_5017), (1, 0xddea_5017), (1, 0xddea_5017), (2, 0xaa52_eaf1)] },
+    Grown { zone: "forearms, weight", list: ZONE, hers: 0, to: [(1, 0xa232_feca), (1, 0xa232_feca), (1, 0xa232_feca), (2, 0x77ca_a8f6), (3, 0xd13b_6a87)] },
+    Grown { zone: "hips, weight", list: ZONE, hers: 2, to: [(4, 0x4522_8d3e), (4, 0x4522_8d3e), (4, 0x4522_8d3e), (4, 0x4522_8d3e), (5, 0xb722_6fd4)] },
+    Grown { zone: "muffin, weight", list: ZONE, hers: 0, to: [(1, 0xf446_cf61), (1, 0xf446_cf61), (1, 0xf446_cf61), (2, 0xc798_7519), (3, 0x9597_0faf)] },
+    Grown { zone: "neck, weight", list: ZONE, hers: 0, to: [(1, 0xea78_baee), (1, 0xea78_baee), (1, 0xea78_baee), (2, 0x1c48_1fb4), (3, 0x5bd0_96cc)] },
+    Grown { zone: "shoulders, weight", list: ZONE, hers: 0, to: [(0, 0x1976_4f3c), (0, 0x1976_4f3c), (1, 0xa1b6_7d31), (2, 0x959c_eae6), (3, 0x6af0_11e5)] },
+    Grown { zone: "thighs, weight", list: ZONE, hers: 4, to: [(5, 0x4201_9ab7), (5, 0x4201_9ab7), (5, 0x4201_9ab7), (6, 0xcbd8_2b22), (7, 0xbe0a_0c26)] },
+    Grown { zone: "upper arms, weight", list: ZONE, hers: 0, to: [(2, 0xd9d0_e120), (2, 0xd9d0_e120), (1, 0x8f63_4aee), (2, 0xd9d0_e120), (3, 0x355d_94ac)] },
+];
+/// The column of `HEAVIER` of a piece that brings weight.
+fn weight_of(piece: u32) -> Option<usize> {
+    [MUSCLE[1], MUSCLE[3], WEIGHT[0], WEIGHT[1], WEIGHT[2]].iter().position(|w| *w == piece)
+}
+
 /// The level (0 to 4) of a muscle piece.
 fn level_of(piece: u32) -> Option<usize> {
     MUSCLE.iter().position(|m| *m == piece).map(|i| [0, 0, 1, 1, 2, 3, 4][i])
@@ -210,6 +239,8 @@ static TIDS: [AtomicU32; THREADS] = [const { AtomicU32::new(0) }; THREADS];
 static MARKS: [AtomicU8; THREADS] = [const { AtomicU8::new(0) }; THREADS];
 /// The garment the hip width of `HIPS_THREE` or `HIPS_TWO` is for, by the same slot.
 static GARMENTS: [AtomicU32; THREADS] = [const { AtomicU32::new(0) }; THREADS];
+/// The exercise piece of the shape being put on, by the same slot.
+static NOTED: [AtomicU32; THREADS] = [const { AtomicU32::new(0) }; THREADS];
 static USED: AtomicUsize = AtomicUsize::new(0);
 static FULL: AtomicU64 = AtomicU64::new(0);
 
@@ -217,7 +248,10 @@ struct Marks;
 
 impl Marks {
     fn me() -> u32 {
+        #[cfg(not(windows))]
+        return crate::pengvin::thread();
         // SAFETY: reads the calling thread's id, nothing else.
+        #[cfg(windows)]
         unsafe { GetCurrentThreadId() }
     }
 
@@ -255,6 +289,17 @@ impl Marks {
 
     fn all() -> u8 {
         Self::slot(Self::me(), false).map_or(0, |i| MARKS[i].load(Relaxed))
+    }
+
+    /// The exercise piece of the shape being put on.
+    fn note(piece: u32) {
+        if let Some(i) = Self::slot(Self::me(), true) {
+            NOTED[i].store(piece, Relaxed);
+        }
+    }
+
+    fn noted() -> u32 {
+        Self::slot(Self::me(), false).map_or(0, |i| NOTED[i].load(Relaxed))
     }
 
     fn set_garment(garment: u32) {
@@ -300,7 +345,7 @@ fn follows(piece: u32) -> u8 {
 
 impl Held {
     fn add(&mut self, piece: u32) {
-        if MUSCLE.contains(&piece) {
+        if MUSCLE.contains(&piece) || WEIGHT.contains(&piece) {
             self.muscle = piece;
         }
         self.skin |= piece == MANDY_TORSO || piece == MANDY_LEGS;
@@ -333,7 +378,7 @@ impl Held {
         let width = self.width.unwrap_or(if self.following { Width::Hers } else { Width::Three });
         (self.her() && self.garment != 0 && width != Width::Hers).then_some((width, self.garment))
     }
-    /// The rule of the mark: a muscle piece and Mandy's torso or legs, in the same list.
+    /// The rule of the mark: a piece of muscle or weight and Mandy's torso or legs, in the same list.
     fn trained(&self) -> bool {
         self.muscle != 0 && self.skin
     }
@@ -398,7 +443,7 @@ unsafe fn worn_held(component: u64) -> Held {
 }
 
 /// G1, an outfit made ready: whether this outfit is Mandy's skin with a muscle piece.
-unsafe extern "C" fn ready_entered(regs: *mut Regs) {
+unsafe extern "win64" fn ready_entered(regs: *mut Regs) {
     // SAFETY: the registers the thunk saved; rcx is the outfit's list.
     let list = unsafe { (*regs).rcx };
     let trained = ACTIVE.load(Relaxed) && {
@@ -416,7 +461,7 @@ unsafe extern "C" fn ready_entered(regs: *mut Regs) {
 }
 
 /// G2: on such an outfit Mandy's skins and Lucia's plain piece name no relief, so the muscle piece's is taken.
-unsafe extern "C" fn name_asked(regs: *mut Regs) {
+unsafe extern "win64" fn name_asked(regs: *mut Regs) {
     // SAFETY: as above.
     let r = unsafe { &mut *regs };
     r.rax = 0;
@@ -429,8 +474,12 @@ unsafe extern "C" fn name_asked(regs: *mut Regs) {
     }
 }
 
+fn of_exercise(relief: u32) -> bool {
+    MUSCLE_RELIEF.contains(&relief) || WEIGHT_RELIEF.contains(&relief)
+}
+
 /// G3: the maps of a muscle relief on Mandy's torso or legs are looked for from Lucia's.
-unsafe extern "C" fn maps_asked(regs: *mut Regs) {
+unsafe extern "win64" fn maps_asked(regs: *mut Regs) {
     // SAFETY: as above.
     let r = unsafe { &mut *regs };
     let lucias = match r.rdx as u32 {
@@ -438,14 +487,14 @@ unsafe extern "C" fn maps_asked(regs: *mut Regs) {
         MANDY_LEGS => LUCIA_LEGS,
         _ => return,
     };
-    if MUSCLE_RELIEF.contains(&(r.r8 as u32)) && Marks::get(READY_TRAINED) {
+    if of_exercise(r.r8 as u32) && Marks::get(READY_TRAINED) {
         r.rdx = (r.rdx & !0xffff_ffff) | u64::from(lucias);
         MAPS_LENT.fetch_add(1, Relaxed);
     }
 }
 
 /// G5, a list's shape taken off: marked also with the switch off, for what was put on before.
-unsafe extern "C" fn taken_off_entered(regs: *mut Regs) {
+unsafe extern "win64" fn taken_off_entered(regs: *mut Regs) {
     // SAFETY: as above.
     let component = unsafe { (*regs).rcx };
     // SAFETY: as above.
@@ -453,7 +502,7 @@ unsafe extern "C" fn taken_off_entered(regs: *mut Regs) {
 }
 
 /// G4, a list's shape put on.
-unsafe extern "C" fn shape_entered(regs: *mut Regs) {
+unsafe extern "win64" fn shape_entered(regs: *mut Regs) {
     // SAFETY: as above.
     let component = unsafe { (*regs).rcx };
     let (training, hips) = (ACTIVE.load(Relaxed), HIPS.load(Relaxed));
@@ -464,6 +513,9 @@ unsafe extern "C" fn shape_entered(regs: *mut Regs) {
     Marks::set(SHAPE_LUCIAS, trained && shape == Shape::Lucias);
     Marks::set(SHAPE_RELIEF, trained && shape == Shape::Relief);
     Marks::set(SHAPE_TRAINED, trained);
+    if trained {
+        Marks::note(held.muscle);
+    }
     // The hip width of her own body, trained or not. Without the game's lists as expected: hers.
     let her = hips && held.her();
     let narrowed = held.narrowed().filter(|_| her && LISTS.load(Relaxed));
@@ -497,11 +549,17 @@ fn shape_marked() -> Option<Shape> {
     })
 }
 
-/// Puts a level's presets (`GROWN`) in the preset lists (`given`).
-unsafe fn grown(lists: u64, level: usize) -> bool {
-    let all: [(usize, u32); GROWN.len()] = std::array::from_fn(|i| (GROWN[i].list, GROWN[i].to[level].1));
+/// Puts the presets of an exercise piece (`GROWN`, `HEAVIER`) in the preset lists (`given`).
+unsafe fn grown(lists: u64, piece: u32) -> bool {
+    let (mut all, mut n) = ([(ZONE, 0u32); GROWN.len() + HEAVIER.len()], 0);
+    let (level, weight) = (level_of(piece), weight_of(piece));
+    let muscle = GROWN.iter().enumerate().filter(|(i, _)| weight.is_none() || !GROWN_WEIGHT.contains(i)).filter_map(|(_, g)| Some((g.list, g.to[level?].1)));
+    for preset in muscle.chain(HEAVIER.iter().filter_map(|g| Some((g.list, g.to[weight?].1)))) {
+        all[n] = preset;
+        n += 1;
+    }
     // SAFETY: the caller's.
-    unsafe { given(lists, &all) }
+    n != 0 && unsafe { given(lists, &all[..n]) }
 }
 
 /// Puts presets in the preset lists, each after what is there. `false`: they are not as expected or there is no
@@ -539,7 +597,7 @@ unsafe fn given(lists: u64, all: &[(usize, u32)]) -> bool {
 
 /// G6, a piece's presets where a shape is put on: by the marks of G4, the piece gives its own, others or none.
 /// The answer's low byte is what the caller sees: 0 goes on to the next piece, 1 reads the lists.
-unsafe extern "C" fn put_on_asked(regs: *mut Regs) {
+unsafe extern "win64" fn put_on_asked(regs: *mut Regs) {
     // SAFETY: as above.
     let r = unsafe { &mut *regs };
     r.rax = 0;
@@ -560,25 +618,29 @@ unsafe extern "C" fn put_on_asked(regs: *mut Regs) {
         }
         return;
     }
-    let (level, hers, weight) = (level_of(piece), MANDY_SHAPE.contains(&piece), MANDY_WEIGHT.contains(&piece));
+    let exercise = level_of(piece).is_some() || weight_of(piece).is_some();
+    let (hers, weight, calves) = (MANDY_SHAPE.contains(&piece), MANDY_WEIGHT.contains(&piece), piece == MANDY_CALVES);
     let told = SHAPE_PIECES.iter().any(|s| s.0 == piece);
-    if level.is_none() && !hers && !weight && !told {
+    if !exercise && !hers && !weight && !calves && !told {
         return;
     }
     let Some(shape) = shape_marked() else { return };
-    if let (Some(level), Shape::Hers) = (level, shape) {
+    if exercise && shape == Shape::Hers {
         // SAFETY: r8 is the caller's lists.
-        if unsafe { grown(r.r8, level) } {
+        if unsafe { grown(r.r8, piece) } {
             r.rax = 0x101;
             SHAPES_GROWN.fetch_add(1, Relaxed);
         }
         return;
     }
+    // With weight alone her muscle stays her own.
+    let gains = weight_of(Marks::noted());
+    let hers = hers && (gains.is_none() || level_of(Marks::noted()).is_some());
     let gone = told
         || match shape {
-            Shape::Hers => hers || weight,
+            Shape::Hers => hers || weight || (calves && gains.is_some()),
             Shape::Lucias => hers,
-            Shape::Relief => level.is_some(),
+            Shape::Relief => exercise,
         };
     if gone {
         r.rax = 0x100;
@@ -588,15 +650,13 @@ unsafe extern "C" fn put_on_asked(regs: *mut Regs) {
 
 /// G7, the same where a shape is taken off: nothing is left out, and `GROWN` goes with the muscle piece's own,
 /// so that all that was put on comes off.
-unsafe extern "C" fn taken_off_asked(regs: *mut Regs) {
+unsafe extern "win64" fn taken_off_asked(regs: *mut Regs) {
     // SAFETY: as above.
     let r = unsafe { &mut *regs };
     r.rax = 0;
-    if let Some(level) = level_of(r.rdx as u32) {
-        if LISTS.load(Relaxed) && Marks::get(SHAPE_TRAINED) {
-            // SAFETY: as in G6; the call then goes on and puts the piece's own after them.
-            unsafe { grown(r.r8, level) };
-        }
+    if LISTS.load(Relaxed) && Marks::get(SHAPE_TRAINED) {
+        // SAFETY: as in G6, nothing for any other piece; the call then goes on and puts the piece's own after them.
+        unsafe { grown(r.r8, r.rdx as u32) };
     }
 }
 
@@ -665,9 +725,9 @@ fn hips_said(now: u64) -> String {
 }
 
 fn piece_said(p: u32) -> String {
-    match MUSCLE.iter().position(|m| *m == p) {
+    match MUSCLE.iter().chain(&WEIGHT).position(|m| *m == p) {
         None => "none seen".into(),
-        Some(i) => format!("{p:08x} ({})", ["level 1", "level 1 or 2 with weight", "level 2", "level 2 with weight", "level 3", "level 4", "level 4 with steroids"][i]),
+        Some(i) => format!("{p:08x} ({})", ["level 1", "level 1 or 2 with weight", "level 2", "level 2 with weight", "level 3", "level 4", "level 4 with steroids", "weight 1", "weight 2", "weight 3"][i]),
     }
 }
 
@@ -1144,8 +1204,8 @@ mod tests {
         assert!(held(&[MANDY_LEGS, 0x60b2_aa8f]));
         assert!(!held(&[MANDY_TORSO, MANDY_LEGS, LUCIA_PLAIN]));
         assert!(!held(&[LUCIA_TORSO, LUCIA_LEGS, 0x4f23_a9d1]));
-        assert!(!held(&[0x0493_f95d, MANDY_TORSO]));
-        for m in MUSCLE {
+        assert!(!held(&[0x0493_f95d, LUCIA_TORSO]));
+        for m in MUSCLE.into_iter().chain(WEIGHT) {
             assert!(held(&[MANDY_TORSO, m]));
         }
 
@@ -1188,7 +1248,7 @@ mod tests {
         }
         // G3: her torso and legs to Lucia's for a muscle relief; the plain relief stays hers.
         for (mine, lucias) in [(MANDY_TORSO, LUCIA_TORSO), (MANDY_LEGS, LUCIA_LEGS)] {
-            for relief in MUSCLE_RELIEF {
+            for relief in MUSCLE_RELIEF.into_iter().chain(WEIGHT_RELIEF) {
                 let mut r = Regs { rdx: u64::from(mine), r8: u64::from(relief), ..regs() };
                 unsafe { maps_asked(&mut r) };
                 assert_eq!(r.rdx, u64::from(lucias));
@@ -1302,6 +1362,28 @@ mod tests {
         assert_eq!(level_of(LUCIA_PLAIN), None);
     }
 
+    /// Weight only adds to her own and to what the muscle beside it gives, and more at each level.
+    #[test]
+    fn her_weight_only_grows() {
+        assert!(GROWN[GROWN_WEIGHT].iter().all(|g| g.zone.ends_with(", weight") && HEAVIER.iter().any(|h| h.zone == g.zone && h.hers == g.hers)));
+        assert_eq!(GROWN.iter().filter(|g| g.zone.ends_with(", weight")).count(), GROWN_WEIGHT.len());
+        for h in &HEAVIER {
+            let v = h.to.map(|t| t.0);
+            assert!(h.hers <= v[2] && v[2] <= v[3] && v[3] <= v[4] && v[0] >= h.hers && v[1] >= v[0], "{}", h.zone);
+            assert!(v[4] <= h.hers + 4, "{}", h.zone);
+            if let Some(g) = GROWN.iter().find(|g| g.zone == h.zone) {
+                assert!(v[0] >= g.to[0].0 && v[1] >= g.to[1].0);
+            }
+            for (a, b) in h.to.iter().flat_map(|a| h.to.iter().map(move |b| (a, b))) {
+                assert_eq!(a.0 == b.0, a.1 == b.1, "{}", h.zone);
+            }
+        }
+        assert!(HEAVIER.iter().filter(|h| h.to[4].0 > h.hers).count() == 12);
+        assert!(GROWN.len() + HEAVIER.len() < 0x20);
+        assert_eq!(WEIGHT.map(|w| (weight_of(w), level_of(w))), [(Some(2), None), (Some(3), None), (Some(4), None)]);
+        assert_eq!(weight_of(LUCIA_PLAIN), None);
+    }
+
     /// What each piece gives where a shape is put on (G6) and taken off (G7).
     #[test]
     fn the_pieces_that_give_way() {
@@ -1324,13 +1406,26 @@ mod tests {
             for p in others.into_iter().chain([calves]) {
                 assert_eq!(put_on(p, &lists_of(0x20)), 0, "{p:08x}");
             }
-            for m in MUSCLE {
+            for m in MUSCLE.into_iter().filter(|m| weight_of(*m).is_none()) {
                 let (l, level) = (lists_of(0x20), level_of(m).unwrap());
                 assert_eq!(put_on(m, &l), 0x101, "{m:08x}");
                 assert_eq!(l.of(WHOLE), [GROWN[0].to[level].1]);
                 assert_eq!(l.of(ZONE), GROWN[1..].iter().map(|g| g.to[level].1).collect::<Vec<_>>());
                 assert!([1, 3, 4].iter().all(|i| l.of(*i).is_empty()));
             }
+            // With weight: every zone once, the muscle of its level if it has one, and what gives way is just what is given.
+            for m in [MUSCLE[1], MUSCLE[3]].into_iter().chain(WEIGHT) {
+                let (l, level, w) = (lists_of(0x20), level_of(m), weight_of(m).unwrap());
+                Marks::note(m);
+                assert_eq!(put_on(m, &l), 0x101, "{m:08x}");
+                assert_eq!(l.of(WHOLE), level.map(|v| GROWN[0].to[v].1).into_iter().collect::<Vec<_>>());
+                let muscle = GROWN[GROWN_WEIGHT.end..].iter().filter_map(|g| Some(g.to[level?].1));
+                assert_eq!(l.of(ZONE), muscle.chain(HEAVIER.iter().map(|g| g.to[w].1)).collect::<Vec<_>>());
+                assert!(MANDY_WEIGHT.into_iter().chain([calves]).all(|p| put_on(p, &lists_of(0x20)) == 0x100));
+                assert!(MANDY_SHAPE.into_iter().all(|p| put_on(p, &lists_of(0x20)) == if level.is_some() { 0x100 } else { 0 }));
+                assert!(others.into_iter().all(|p| put_on(p, &lists_of(0x20)) == 0));
+            }
+            Marks::note(MUSCLE[4]);
             // No room for all, or not the game's lists: nothing written, and the piece's own as before.
             let l = lists_of(12);
             assert_eq!(put_on(MUSCLE[4], &l), 0);
@@ -1376,6 +1471,8 @@ mod tests {
                     assert!((0..5).all(|i| off(p).of(i).is_empty()));
                 }
                 assert_eq!(off(MUSCLE[6]).of(ZONE).len(), GROWN.len() - 1);
+                assert_eq!(off(WEIGHT[2]).of(ZONE).len(), HEAVIER.len());
+                assert_eq!(off(MUSCLE[1]).of(ZONE).len(), GROWN.len() - 1 - GROWN_WEIGHT.len() + HEAVIER.len());
             }
 
             // Not a trained Mandy: nothing anywhere.

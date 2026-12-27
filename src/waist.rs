@@ -277,13 +277,13 @@ unsafe fn made_ready(rig: u64) {
 }
 
 /// In place of the call at `SITE`: the game's own routine first, then `made_ready`.
-unsafe extern "C" fn rig_loaded(regs: *mut Regs) {
+unsafe extern "win64" fn rig_loaded(regs: *mut Regs) {
     // SAFETY: the registers the thunk saved.
     let r = unsafe { &mut *regs };
     let rig = r.rcx;
     // SAFETY: the very routine that was to be called, with its one argument.
     unsafe {
-        let prepare: unsafe extern "C" fn(u64) = std::mem::transmute(BASE.load(Relaxed).wrapping_add(PREPARE));
+        let prepare: unsafe extern "win64" fn(u64) = std::mem::transmute(BASE.load(Relaxed).wrapping_add(PREPARE));
         prepare(rig);
         made_ready(rig);
     }

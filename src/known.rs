@@ -180,7 +180,7 @@ fn ask_for_the_lead(search: usize, compare: usize, lead_of: impl Fn(u64) -> Opti
     mem::write_u64(at, lead)
 }
 
-unsafe extern "C" fn goals_asked(regs: *mut Regs) {
+unsafe extern "win64" fn goals_asked(regs: *mut Regs) {
     let search = unsafe { (*regs).r8 } as usize;
     if ask_for_the_lead(search, BASE.load(Relaxed) + GOALS_COMPARE, crate::wears::lead_built_as) {
         crate::wears::say(format_args!("goals: the player's model was looked for as the lead's own"));
@@ -195,11 +195,124 @@ pub fn install(base: usize) {
         Ok(()) => crate::wears::say(format_args!("goals: hook placed")),
         Err(e) => crate::wears::say(format_args!("goals: NOT placed: {e}")),
     }
+    let placed = hook::hook_entry(base + MODEL_ASKED, &MODEL_ASKED_PROLOGUE, model_asked, "a condition's model").and_then(|p| hook::write_live(&[p]));
+    match placed {
+        Ok(()) => crate::wears::say(format_args!("couple: hook placed")),
+        Err(e) => crate::wears::say(format_args!("couple: NOT placed: {e}")),
+    }
+}
+
+/// The fourth way (2026-12-24): a condition of the game's data that names a model. What Lucia and Jason do together
+/// (the hug, the kiss, the dance: "Player Buddy Interaction", data #408) is offered only to the model of the one with
+/// the model of the other, so with Mandy in Lucia's place the button was never shown. The routine that answers
+/// reads two things of the condition it is handed: whom it is about and the key. For the two of them
+/// together it is handed one of ours, with the key of the model the lead is built from. Of the game's 95 conditions of
+/// this kind only those of the couple ask about the other person; any other is left as it is unless both are there.
+/// In a test build before 1.5.0 this was put in the routine before it (0x5598310), which answers for a list of keys and is another
+/// kind's: the couple's four were never seen (2026-12-25).
+const MODEL_ASKED: usize = 0x559_8370;
+const MODEL_ASKED_PROLOGUE: [u8; 5] = [0x56, 0x48, 0x83, 0xEC, 0x20];
+/// Where the methods of the conditions of this kind are, and which of them answers.
+#[cfg(test)]
+const MODEL_CONDITION: usize = 0x660_69b0;
+#[cfg(test)]
+const ANSWERS: usize = 0x20;
+/// In a condition: whom it is about (0: oneself, 1: the other) and the key.
+const ABOUT: usize = 0x10;
+const KEY: usize = 0x18;
+/// In what a condition is asked about: the two people, by the number above.
+const PEOPLE: usize = 0x20;
+
+/// A condition as the routine reads it. Whoever asks at the same time writes the same in it.
+#[repr(C)]
+struct Condition {
+    unread: [u64; 2],
+    about: u64,
+    key: AtomicU64,
+}
+static OURS: [[Condition; 2]; settings::LEADS] = [const { [const { Condition { unread: [0; 2], about: 0, key: AtomicU64::new(NOBODY) } }, const { Condition { unread: [0; 2], about: 1, key: AtomicU64::new(NOBODY) } }] }; settings::LEADS];
+static COUPLE_SAID: AtomicU64 = AtomicU64::new(0);
+
+/// The key of a ped's model.
+fn model_of(ped: usize) -> Option<u64> {
+    mem::u64(mem::u64(ped + 0x20)? as usize + 0x60)
+}
+
+/// The lead asked for, whom it is asked about and the key of the model they are built from, when the condition is about
+/// one of the two leads, the other is there too and the one asked about is someone else's model.
+fn of_the_couple(condition: usize, people: usize, lead_of: impl Fn(u64) -> Option<u64>) -> Option<(usize, usize, u64)> {
+    let about = mem::u32(condition + ABOUT)? as usize;
+    if about > 1 {
+        return None;
+    }
+    let asked = mem::u64(condition + KEY)?;
+    let lead = settings::LEAD_KEYS.iter().position(|k| *k == asked)?;
+    let person = |i: usize| mem::u64(people + PEOPLE + 8 * i).and_then(|p| model_of(p as usize));
+    let model = person(about)?;
+    if model == asked || lead_of(model) != Some(asked) {
+        return None;
+    }
+    let other = person(1 - about)?;
+    let others = settings::LEAD_KEYS[1 - lead];
+    (other == others || lead_of(other) == Some(others)).then_some((lead, about, model))
+}
+
+unsafe extern "win64" fn model_asked(regs: *mut Regs) {
+    // With both leads as themselves the game's own question is right.
+    if ALSO.iter().all(|k| k.load(Relaxed) == NOBODY) {
+        return;
+    }
+    // SAFETY: the thunk hands the saved registers.
+    let regs = unsafe { &mut *regs };
+    if let Some((lead, about, model)) = of_the_couple(regs.rcx as usize, regs.rdx as usize, crate::wears::lead_built_as) {
+        let ours = &OURS[lead][about];
+        ours.key.store(model, Relaxed);
+        regs.rcx = std::ptr::from_ref(ours) as u64;
+        if COUPLE_SAID.swap(model, Relaxed) != model {
+            crate::wears::say(format_args!("couple: what Lucia and Jason do together was asked for: the model of {model:#x} is taken for the lead's"));
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The couple's conditions: ours only for someone else's model in a lead's place with the other lead there.
+    #[test]
+    fn the_couple_is_known() {
+        let lead_of = |key: u64| match key {
+            MANDY => Some(LUCIA),
+            CAL => Some(JASON),
+            _ => None,
+        };
+        let ask = |about: u64, asked: u64, me: u64, other: u64| {
+            let condition = [0, 0, about, asked];
+            let records = [record(me), record(other)];
+            let peds: Vec<[u64; 5]> = records.iter().map(|r| [0, 0, 0, 0, r.as_ptr() as u64]).collect();
+            let at = |i: usize, key: u64| if key == 0 { 0 } else { peds[i].as_ptr() as u64 };
+            let people = [0, 0, 0, 0, at(0, me), at(1, other), 0];
+            let kept = std::hint::black_box((&condition, &records, &peds, &people));
+            of_the_couple(kept.0.as_ptr() as usize, kept.3.as_ptr() as usize, lead_of)
+        };
+        // Someone in Lucia's place with Jason, asked about from either side.
+        assert_eq!(ask(0, LUCIA, MANDY, JASON), Some((0, 0, MANDY)));
+        assert_eq!(ask(1, LUCIA, JASON, MANDY), Some((0, 1, MANDY)));
+        // Both someone else.
+        assert_eq!(ask(0, JASON, CAL, MANDY), Some((1, 0, CAL)));
+        assert_eq!(ask(1, LUCIA, CAL, MANDY), Some((0, 1, MANDY)));
+        // The leads as themselves, the wrong lead, another person, nobody, another's key, another number.
+        for (about, asked, me, other) in [
+            (0, LUCIA, LUCIA, JASON), (1, JASON, MANDY, JASON), (0, JASON, MANDY, JASON), (0, LUCIA, MANDY, 77), (0, LUCIA, MANDY, MANDY),
+            (0, LUCIA, MANDY, 0), (0, LUCIA, 0, JASON), (0, 77, MANDY, JASON), (2, LUCIA, MANDY, JASON),
+            (0xffff_ffff, LUCIA, MANDY, JASON),
+        ] {
+            assert_eq!(ask(about, asked, me, other), None, "{about} {asked:#x} {me:#x} {other:#x}");
+        }
+        // Where the routine reads ours.
+        assert_eq!((std::mem::offset_of!(Condition, about), std::mem::offset_of!(Condition, key)), (ABOUT, KEY));
+        assert!(OURS.iter().all(|o| o[0].about == 0 && o[1].about == 1));
+    }
 
     #[test]
     fn the_goals_are_asked_for_the_lead() {
@@ -235,7 +348,7 @@ mod tests {
                 let r = record(key);
                 let p = if key == 0 { 0 } else { r.as_ptr() as u64 };
                 // SAFETY: the routine's bytes, with the arguments it takes.
-                let f: unsafe extern "system" fn(u64, u64) -> u32 = unsafe { std::mem::transmute(code) };
+                let f: unsafe extern "win64" fn(u64, u64) -> u32 = unsafe { std::mem::transmute(code) };
                 let a = unsafe {
                     match takes {
                         Takes::Record => f(p, 0),
@@ -298,6 +411,18 @@ mod tests {
         assert_eq!(exe[o..o + 4], [0x48, 0x8b, 0x78, 0x60]);
         let o = offset(GOALS_COMPARE);
         assert_eq!(exe[o..o + 12], [0x56, 0x48, 0x83, 0xec, 0x20, 0x48, 0x8b, 0x01, 0x48, 0x3b, 0x42, 0x18]);
+        // The question about a model: its start, and what it reads of a condition and of a ped.
+        let o = offset(MODEL_ASKED);
+        assert_eq!(exe[o..o + 5], MODEL_ASKED_PROLOGUE);
+        assert_eq!(exe[o + 8..o + 11], [0x8b, 0x51, ABOUT as u8]);
+        assert_eq!(exe[o + 0xb..o + 0xf], [0x48, 0x8b, 0x71, KEY as u8]);
+        assert_eq!(exe[o + 0x25..o + 0x29], [0x48, 0x39, 0x70, 0x60]);
+        // It is the one the conditions of this kind are answered by.
+        let o = offset(MODEL_CONDITION + ANSWERS);
+        assert_eq!(u64::from_le_bytes(exe[o..o + 8].try_into().unwrap()), 0x1_4000_0000 + MODEL_ASKED as u64);
+        // mov [rcx + rax*8 + 0x20], r8: where the people are put.
+        let o = offset(0x4ed_0127);
+        assert_eq!(exe[o..o + 5], [0x4c, 0x89, 0x44, 0xc1, PEOPLE as u8]);
         // The lookup of a piece's slot (`slots`).
         let o = offset(crate::slots::ITEM_DEF) + 3;
         assert_eq!(exe[o..o + 10], crate::slots::ITEM_DEF_TAIL);

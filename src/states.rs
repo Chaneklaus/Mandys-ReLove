@@ -435,16 +435,20 @@ struct Call {
 
 /// Calls a native. Game's script thread only, once `CALLS` is true.
 pub(crate) unsafe fn native(base: usize, at: usize, args: &[u64]) -> u64 {
+    unsafe { native_pair(base, at, args)[0] }
+}
+
+/// The same, for one that answers with a handle.
+pub(crate) unsafe fn native_pair(base: usize, at: usize, args: &[u64]) -> [u64; 2] {
     let mut given = [0u64; 4];
     given[..args.len()].copy_from_slice(args);
     let mut answer = [0u64; 2];
     let mut call = Call { args: given.as_mut_ptr(), answer: answer.as_mut_ptr(), count: args.len() as i32, rest: [0; 13] };
     // SAFETY: the native's code was checked in `install`; the call has the shape it reads.
-    let f: unsafe extern "C" fn(*mut Call) = unsafe { std::mem::transmute(base + at) };
+    let f: unsafe extern "win64" fn(*mut Call) = unsafe { std::mem::transmute(base + at) };
     unsafe { f(&mut call) };
-    answer[0]
+    answer
 }
-
 
 /// Every frame on the game's script thread: the mend, one step a frame.
 pub fn frame() {
@@ -550,7 +554,7 @@ fn raise(base: usize, zone: usize, to: i32) -> Result<bool, String> {
     }
     // SAFETY: the clock's code was checked; on the game's script thread.
     let now = unsafe {
-        let of: unsafe extern "C" fn(u32) -> u32 = std::mem::transmute(base + NOW);
+        let of: unsafe extern "win64" fn(u32) -> u32 = std::mem::transmute(base + NOW);
         of(LUCIA)
     };
     let longest = zones.iter().filter(|o| o.1.hash != z.hash && o.1.level < 5).map(|o| now.wrapping_sub(o.1.when)).max().unwrap_or(0);
@@ -602,7 +606,7 @@ fn remove(base: usize, key: u32, handle: u32, piece: u32, variant: u32) -> Resul
     }
     // SAFETY: the routine's start was checked; called on the game's script thread.
     let gone = unsafe {
-        let of: unsafe extern "C" fn(u32, u32) -> u8 = std::mem::transmute(base + REMOVE);
+        let of: unsafe extern "win64" fn(u32, u32) -> u8 = std::mem::transmute(base + REMOVE);
         of(piece, handle)
     };
     let after = list_of(lists, all, handle).unwrap_or_default();

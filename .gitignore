@@ -4,3 +4,4 @@ target/
 *.ini
 *.asi
 !mod/mandy-love.asi
+!mod/pengvin/mandys-relove/libmandys_relove.so

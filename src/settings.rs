@@ -90,6 +90,17 @@ pub fn reset_waits() -> bool {
 
 /// A session starts: the two are who the file and the menu say by now.
 pub fn session_starts() {
+    let turned = {
+        let _held = TURNING.lock().unwrap_or_else(|e| e.into_inner());
+        let next = NEXT.swap(0, Relaxed);
+        if next != 0 {
+            RESTORE.store(next == 1, Relaxed);
+        }
+        next
+    };
+    if turned != 0 {
+        crate::log(&format!("menu: a session starts: the mod is {} from here on", if turned == 1 { "OFF" } else { "ON" }));
+    }
     for lead in 0..LEADS {
         CHARACTER[lead].store(WANTED[lead].load(Relaxed), Relaxed);
     }
@@ -104,6 +115,44 @@ static LOOK: [AtomicUsize; LEADS] = [AtomicUsize::new(0), AtomicUsize::new(0)];
 /// Lucia herself does not), Jason's 1.
 static WARDROBE: [AtomicU8; LEADS] = [AtomicU8::new(2), AtomicU8::new(1)];
 static RESTORE: AtomicBool = AtomicBool::new(false);
+/// Pressed on the mod's page (`removal`): off (1) or on (2) from the next load, and so in the file already.
+static NEXT: AtomicU8 = AtomicU8::new(0);
+/// Held while the two change together: the file is read on the mod's thread, a session starts on the game's.
+static TURNING: Mutex<()> = Mutex::new(());
+
+/// What the file says of the mod: whether it is off now, and what still waits for a load.
+fn mod_read(off: bool, restore: bool, next: u8) -> (bool, u8) {
+    match (next, off) {
+        (1, true) | (2, false) => (restore, next),
+        // Changed by hand since: as the file says, at once.
+        _ => (off, 0),
+    }
+}
+
+/// Whether the file is to say that the mod is off.
+fn off_in_file() -> bool {
+    match NEXT.load(Relaxed) {
+        1 => true,
+        2 => false,
+        _ => restore(),
+    }
+}
+
+/// The mod off, or on again, from the next load.
+fn turn_mod(on: bool) {
+    use crate::removal::*;
+    // As it is already, with nothing waiting: only told again.
+    let same = NEXT.load(Relaxed) == 0 && restore() != on;
+    let saved = same || change("the mod", if on { "ON (from the next load)" } else { "OFF (from the next load)" }, || NEXT.store(if restore() != on { 0 } else { 1 + u8::from(on) }, Relaxed));
+    tell(match (saved, on) {
+        (false, _) => NOT_WRITTEN,
+        (_, true) => ON_AGAIN,
+        (_, false) => LOAD,
+    });
+    if saved && !on {
+        crate::wears::tell_person_again();
+    }
+}
 /// "Swap places" (alpha 1.3): the character a lead plays as is shown as that lead wherever the
 /// game has them, so that no scene shows the same character twice. On by default in the
 /// Mandy-only build (Mandy's own story scenes show Lucia in her place).
@@ -115,6 +164,49 @@ static LUCIA_CLOTHES: AtomicBool = AtomicBool::new(true);
 /// Lucia's hairstyles, hair colours and make-up (the salon's, the mirror's, the story's) on the
 /// character too (`style`). Off: the character's own. On unless the file says off.
 static LUCIA_HAIR: AtomicBool = AtomicBool::new(true);
+
+/// 1.5.0: the hairstyle and its colour stay as they are, whatever comes with an outfit (a hat's, the one she
+/// sleeps in, the story's) or is chosen later. Off unless the file says on.
+static HAIR_LOCK: AtomicBool = AtomicBool::new(false);
+/// Which ones: piece and variant of the hairstyle and of its colour (0: none yet), and whether the file is still to say so.
+static HAIR_KEPT: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
+static HAIR_UNSAVED: AtomicBool = AtomicBool::new(false);
+
+pub fn hair_lock() -> bool {
+    HAIR_LOCK.load(Relaxed)
+}
+/// The hairstyle and the colour that stay; (0, 0): nothing kept, or the switch is off.
+pub fn hair_kept() -> [(u32, u32); 2] {
+    if !hair_lock() {
+        return [(0, 0); 2];
+    }
+    [0, 1].map(|i| HAIR_KEPT[i].load(Relaxed)).map(|k| ((k >> 32) as u32, k as u32))
+}
+/// Whether the switch is on and what she wears is still to be noted.
+pub fn hair_wanted() -> bool {
+    hair_lock() && HAIR_KEPT[0].load(Relaxed) == 0
+}
+/// These from now on. The file has them at the next `resets`, on the mod's own thread.
+pub fn keep_hair(kept: [(u32, u32); 2]) {
+    for (to, k) in HAIR_KEPT.iter().zip(kept) {
+        to.store(u64::from(k.0) << 32 | u64::from(k.1), Relaxed);
+    }
+    HAIR_UNSAVED.store(true, Relaxed);
+}
+fn forget_hair() {
+    HAIR_KEPT.iter().for_each(|k| k.store(0, Relaxed));
+    HAIR_UNSAVED.store(false, Relaxed);
+}
+fn kept_text(kept: [u64; 2]) -> String {
+    if kept[0] == 0 { "none".to_string() } else { kept.map(|k| format!("{k:016x}")).join(" ") }
+}
+fn kept_of(text: &str) -> [u64; 2] {
+    let mut each = text.split_whitespace().map(|k| u64::from_str_radix(k, 16).ok());
+    match (each.next().flatten(), each.next().flatten()) {
+        (Some(hair), Some(color)) if hair >> 32 != 0 => [hair, color],
+        _ => [0; 2],
+    }
+}
 
 /// While Lucia is built from the character's own model, the game takes that model for a lead's
 /// (`known`): what it needs to let her speak. On unless the file says off.
@@ -279,6 +371,7 @@ const HEAD: &str = "\
 ; wardrobe: off (always the look above) or on (the game's wardrobe, barber and shops on Mandy).
 ; lucia_clothes: on, Lucia's own outfits (the save's, the story's) go on Mandy's body, clothes only (needs wardrobe = on); off, Mandy's own outfit in their place.
 ; lucia_hair: on, hairstyles, hair colours and make-up of the salon, the mirror and the story go on Mandy; off, her own hair and make-up come back at the next change of clothes or load.
+; hair_lock: off. On, Mandy keeps the hairstyle and hair colour she has when it is turned on: hats, sleep, the story, the salon and the mirror do not change them (needs lucia_clothes and lucia_hair = on). hair_kept: which ones, kept by the mod; none, those she wears next.
 ; jason, jason_look, jason_wardrobe: Jason stays himself in Mandy's ReLove.
 ; swap_places: on, the characters played and the two leads change places: in the story (no doubles in scenes), in their names and in the phone; off, as the game has them.
 ; map_letter: on, Mandy's M on the map; off, Lucia's L stays (needs swap_places = on to matter).
@@ -291,7 +384,7 @@ const HEAD: &str = "\
 ; anim_own: on, Mandy moves with her own animations through a copy of Lucia's movement group, only for bodies with Mandy's model (not the story's Mandy shown as Lucia); off, she moves as Lucia. Each part, while anim_own is on:
 ; anim_walk: walking, running and standing (Normal), heels and stairs. anim_walk_style: auto (the walk the game draws for her) or 01 to 14.
 ; anim_moods: the moods casual, excited, brave and on_edge. anim_water: the nine of wading. anim_extra: stealth, cautious, injured and the end of a vault.
-; fitness: on, Mandy's body shows the game's exercise as Lucia's does (relief and muscle); off, as before.
+; fitness: on, Mandy's body shows the game's exercise as Lucia's does (relief, muscle and weight); off, as before.
 ; anim_special: on, her walk (or her heels, or the indoor walk) in the 14 slots where Lucia has walks of her own: talking, relaxed, beside a partner, sexy, indoors. Needs anim_walk = on.
 ; lucia_was_swapped, jason_was_swapped: kept by the mod (yes once that lead has played as someone else: only then is their own look given back).
 ";
@@ -303,13 +396,15 @@ pub fn file() -> Option<PathBuf> {
 fn text_now() -> String {
     let head: String = HEAD.lines().map(|l| format!("{l}\r\n")).collect();
     format!(
-        "{head}mod = {}\r\nlucia = {}\r\nlucia_look = {}\r\nwardrobe = {}\r\nlucia_clothes = {}\r\nlucia_hair = {}\r\njason = {}\r\njason_look = {}\r\njason_wardrobe = {}\r\nswap_places = {}\r\nmap_letter = {}\r\nnames = {}\r\nankle_monitor = {}\r\nlucia_was_swapped = {}\r\njason_was_swapped = {}\r\nlucia_body = {}\r\njason_model = {}\r\nlucia_known = {}\r\nlucia_more = {}\r\nmenu_seq = {}\r\nanim_own = {}\r\nanim_walk = {}\r\nanim_walk_style = {}\r\nanim_moods = {}\r\nanim_water = {}\r\nanim_extra = {}\r\nanim_special = {}\r\nfitness = {}\r\n",
-        if restore() { "off" } else { "on" },
+        "{head}mod = {}\r\nlucia = {}\r\nlucia_look = {}\r\nwardrobe = {}\r\nlucia_clothes = {}\r\nlucia_hair = {}\r\nhair_lock = {}\r\nhair_kept = {}\r\njason = {}\r\njason_look = {}\r\njason_wardrobe = {}\r\nswap_places = {}\r\nmap_letter = {}\r\nnames = {}\r\nankle_monitor = {}\r\nlucia_was_swapped = {}\r\njason_was_swapped = {}\r\nlucia_body = {}\r\njason_model = {}\r\nlucia_known = {}\r\nlucia_more = {}\r\nmenu_seq = {}\r\nanim_own = {}\r\nanim_walk = {}\r\nanim_walk_style = {}\r\nanim_moods = {}\r\nanim_water = {}\r\nanim_extra = {}\r\nanim_special = {}\r\nfitness = {}\r\n",
+        if off_in_file() { "off" } else { "on" },
         wanted(0).id,
         look(0),
         if wardrobe(0) == Wardrobe::Off { "off" } else { "on" },
         if lucia_clothes() { "on" } else { "off" },
         if lucia_hair() { "on" } else { "off" },
+        if hair_lock() { "on" } else { "off" },
+        kept_text([0, 1].map(|i| HAIR_KEPT[i].load(Relaxed))),
         wanted(1).id,
         look(1),
         if wardrobe(1) == Wardrobe::Off { "off" } else { "on" },
@@ -337,7 +432,7 @@ fn text_now() -> String {
 
 fn summary() -> String {
     format!(
-        "settings: mod {}, Lucia as {} (from the next load: {}) look {}, wardrobe {:?}, Lucia's clothes {}, hair and make-up {}, known as Lucia {}, more words {}, Jason as {} (from the next load: {}) look {}, wardrobe {:?}, swap places {}, map letter {}, names {}, ankle monitor {}, own animations {} (walk {} style {}, moods {}, water {}, extra {}, special walks {}), her training shows {}",
+        "settings: mod {}, Lucia as {} (from the next load: {}) look {}, wardrobe {:?}, Lucia's clothes {}, hair and make-up {}, hairstyle locked {}, known as Lucia {}, more words {}, Jason as {} (from the next load: {}) look {}, wardrobe {:?}, swap places {}, map letter {}, names {}, ankle monitor {}, own animations {} (walk {} style {}, moods {}, water {}, extra {}, special walks {}), her training shows {}",
         if restore() { "OFF" } else { "ON" },
         character(0).name,
         wanted(0).name,
@@ -345,6 +440,7 @@ fn summary() -> String {
         wardrobe(0),
         if lucia_clothes() { "ON" } else { "OFF" },
         if lucia_hair() { "ON" } else { "OFF" },
+        if hair_lock() { "ON" } else { "OFF" },
         if lucia_known() { "ON" } else { "OFF" },
         more_text(),
         character(1).name,
@@ -383,7 +479,12 @@ pub fn reload() -> Option<String> {
         let number = v.parse::<usize>().ok().filter(|n| *n < 64);
         let named = |lead: usize| roster(lead).iter().position(|c| c.id == v);
         match k.as_str() {
-            "mod" => RESTORE.store(matches!(v.as_str(), "off" | "0"), Relaxed),
+            "mod" => {
+                let _held = TURNING.lock().unwrap_or_else(|e| e.into_inner());
+                let (off, next) = mod_read(matches!(v.as_str(), "off" | "0"), restore(), NEXT.load(Relaxed));
+                RESTORE.store(off, Relaxed);
+                NEXT.store(next, Relaxed);
+            }
             "wardrobe" | "lucia_wardrobe" => WARDROBE[0].store(
                 match v.as_str() {
                     // "on" is what "auto" was (and "auto" is still read): the menu has
@@ -401,6 +502,9 @@ pub fn reload() -> Option<String> {
             "lucia_clothes" => LUCIA_CLOTHES.store(!matches!(v.as_str(), "off" | "0"), Relaxed),
             "menu_seq" => MENU_SEQ.store(v.parse().unwrap_or(0), Relaxed),
             "lucia_hair" => LUCIA_HAIR.store(!matches!(v.as_str(), "off" | "0"), Relaxed),
+            "hair_lock" => HAIR_LOCK.store(matches!(v.as_str(), "on" | "1"), Relaxed),
+            // Not while the file is still to be told of newer ones.
+            "hair_kept" if !HAIR_UNSAVED.load(Relaxed) => HAIR_KEPT.iter().zip(kept_of(&v)).for_each(|(k, v)| k.store(v, Relaxed)),
             "lucia_known" => LUCIA_KNOWN.store(!matches!(v.as_str(), "off" | "0"), Relaxed),
             "anim_own" => ANIM_OWN.store(!matches!(v.as_str(), "off" | "0"), Relaxed),
             "anim_walk" => ANIM_WALK.store(!matches!(v.as_str(), "off" | "0"), Relaxed),
@@ -452,6 +556,9 @@ pub fn reload() -> Option<String> {
             _ => {}
         }
     }
+    if !hair_lock() {
+        forget_hair();
+    }
     // What was chosen in the menu since: taken over the file's, and written in it.
     // (Not read, as while VISE puts it in place: the next second has it.)
     if let Some(chosen) = crate::menu::read() {
@@ -499,7 +606,7 @@ fn lacks_new(text: &str) -> bool {
 fn lacks_anim(text: &str) -> bool {
     ANIM_KEYS.iter().any(|k| !text.lines().any(|l| l.split(';').next().and_then(|l| l.split_once('=')).is_some_and(|(n, _)| n.trim().eq_ignore_ascii_case(k))))
 }
-const ANIM_KEYS: [&str; 8] = ["anim_own", "anim_walk", "anim_walk_style", "anim_moods", "anim_water", "anim_extra", "anim_special", "fitness"];
+const ANIM_KEYS: [&str; 9] = ["anim_own", "anim_walk", "anim_walk_style", "anim_moods", "anim_water", "anim_extra", "anim_special", "fitness", "hair_lock"];
 
 /// Ten times a second, from the mod's own thread.
 pub fn resets() {
@@ -510,10 +617,22 @@ pub fn resets() {
         let now = crate::orders::read(orders.taken());
         orders.take(now)
     };
+    #[cfg(any(not(windows), test))]
+    let asked = if crate::pengvin::host().is_some() { crate::pengvin::taken() } else { asked };
     if let Some((which, on)) = asked.switch {
         turn(which, on);
     }
-    crate::tile::switches(names(), map_letter(), fitness());
+    if let Some(on) = asked.turn_mod {
+        turn_mod(on);
+    }
+    if HAIR_UNSAVED.load(Relaxed) {
+        save_hair();
+    }
+    crate::tile::switches(names(), map_letter(), fitness(), hair_lock(), off_in_file());
+    crate::removal::watch();
+    crate::tile::notice(crate::removal::now());
+    #[cfg(any(not(windows), test))]
+    crate::pengvin::show(switches());
     if asked.any() {
         let done = asked.able(!restore(), character(0).key == crate::roster::MANDY);
         let what = match (asked.hair, asked.outfit) {
@@ -521,7 +640,7 @@ pub fn resets() {
             (true, false) => "Reset Hair",
             _ => "Reset Outfit",
         };
-        crate::log(&format!("menu: {what} pressed in VISE's menu: {}", if done.any() { "done in the game's next frame" } else { "nothing done, the mod is off or Lucia is not Mandy" }));
+        crate::log(&format!("menu: {what} pressed in the menu: {}", if done.any() { "done in the game's next frame" } else { "nothing done, the mod is off or Lucia is not Mandy" }));
         if done.hair {
             RESET_HAIR.store(true, Relaxed);
         }
@@ -529,6 +648,12 @@ pub fn resets() {
             RESET_OUTFIT.store(true, Relaxed);
         }
     }
+}
+
+/// The page's switches as they are, in the order of `pengvin::SWITCHES`.
+#[cfg(any(not(windows), test))]
+pub fn switches() -> [bool; 5] {
+    [names(), map_letter(), fitness(), hair_lock(), ANIM_OWN.load(Relaxed)]
 }
 
 /// 1.3.5: a switch turned on the page in VISE's menu: from the next frame, and kept in the file.
@@ -539,12 +664,31 @@ fn turn(which: crate::orders::Switch, on: bool) {
         crate::orders::Switch::MapLetter => (&MAP_LETTER, "map_letter"),
         crate::orders::Switch::AnimOwn => (&ANIM_OWN, "anim_own"),
         crate::orders::Switch::Fitness => (&FITNESS, "fitness"),
+        crate::orders::Switch::HairLock => (&HAIR_LOCK, "hair_lock"),
     };
-    change(what, if on { "ON" } else { "OFF" }, || setting.store(on, Relaxed));
+    change(what, if on { "ON" } else { "OFF" }, || {
+        setting.store(on, Relaxed);
+        // Turned either way, what was kept before is not kept any more.
+        if which == crate::orders::Switch::HairLock {
+            forget_hair();
+        }
+    });
+}
+
+/// The hairstyle noted by `keep_hair` goes in the file.
+fn save_hair() {
+    // First what was written in the file since the last second (`change`): the switch may be off there.
+    if let Some(line) = reload() {
+        crate::log(&line);
+    }
+    let _held = FILE.lock().unwrap_or_else(|e| e.into_inner());
+    if HAIR_UNSAVED.load(Relaxed) && file().is_some_and(|f| !f.exists() || std::fs::read_to_string(f).is_ok()) && save() {
+        HAIR_UNSAVED.store(false, Relaxed);
+    }
 }
 
 /// A setting changed in VISE's menu: from the next frame, and kept in the file.
-fn change(what: &str, state: &str, set: impl FnOnce()) {
+fn change(what: &str, state: &str, set: impl FnOnce()) -> bool {
     // First what was written in the file since the last second, so that it is not lost.
     if let Some(line) = reload() {
         crate::log(&line);
@@ -561,10 +705,11 @@ fn change(what: &str, state: &str, set: impl FnOnce()) {
         save()
     });
     if saved {
-        crate::log(&format!("menu: {what} turned {state} in VISE's menu"));
+        crate::log(&format!("menu: {what} turned {state} in the menu"));
     } else {
-        crate::log(&format!("menu: {what} turned {state} in VISE's menu, but protagonist-swap.ini could not be written: it goes back to what the file says"));
+        crate::log(&format!("menu: {what} turned {state} in the menu, but protagonist-swap.ini could not be written: it goes back to what the file says"));
     }
+    saved
 }
 
 /// Writes the file with the current values (to a new file, then put in place, so that a read
@@ -583,6 +728,21 @@ fn save() -> bool {
 mod tests {
     use super::*;
 
+    /// 1.5.0: pressed on the page, the mod stays as it is until a load; changed by hand, at once.
+    #[test]
+    fn off_from_the_next_load() {
+        // Off pressed, and the file has it: still on, still waiting.
+        assert_eq!(mod_read(true, false, 1), (false, 1));
+        // On pressed while off.
+        assert_eq!(mod_read(false, true, 2), (true, 2));
+        // The file could not be written, or was changed back by hand: nothing waits.
+        assert_eq!(mod_read(false, false, 1), (false, 0));
+        assert_eq!(mod_read(true, true, 2), (true, 0));
+        // Nothing pressed: as the file says.
+        assert_eq!(mod_read(true, false, 0), (true, 0));
+        assert_eq!(mod_read(false, true, 0), (false, 0));
+    }
+
     /// 1.3.5: only a file without the new settings is written again; a comment that names them is none.
     #[test]
     fn an_older_file_gets_the_new_settings() {
@@ -590,6 +750,23 @@ mod tests {
         assert!(lacks_new("map_letter = off\r\n"));
         assert!(!lacks_new("map_letter = off\r\n Names = on ; as it was\r\nankle_monitor = on\r\n"));
         assert!(!lacks_new(&text_now()));
+    }
+
+    /// 1.5.0: the lock is off unless asked for, and what it keeps is written and read back the same.
+    #[test]
+    fn the_hairstyle_kept() {
+        assert!(!hair_lock() && !hair_wanted() && hair_kept() == [(0, 0); 2]);
+        let text = text_now();
+        assert!(text.contains("hair_lock = off\r\nhair_kept = none\r\n"));
+        assert!(lacks_anim(&text.replace("hair_lock = off", "")));
+        let kept = [0xa187_dec1_44e2_1c90, 0x5d78_8b10_44e2_1c90];
+        assert_eq!(kept_text(kept), "a187dec144e21c90 5d788b1044e21c90");
+        for k in [kept, [kept[0], 0], [0; 2]] {
+            assert_eq!(kept_of(&kept_text(k)), k);
+        }
+        for broken in ["", "on", "a187dec144e21c90", "0 5d788b1044e21c90", "x y"] {
+            assert_eq!(kept_of(broken), [0; 2], "{broken}");
+        }
     }
 
     /// 1.4.0: a file without the animations' settings gets them; the walk is read and written back

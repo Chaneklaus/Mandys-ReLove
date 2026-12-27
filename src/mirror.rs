@@ -53,8 +53,8 @@ pub const STANDS: [(u32, u32); 4] = [
     (0xf2dd_4d8d, 0x8833_040c), // Messy Ponytail & Bangs
 ];
 /// The variants of Mandy's hairstyles.
-const PLAIN: u32 = 0x44e2_1c90;
-const PONYTAIL_VARIANTS: [u32; 3] = [PLAIN, 0xc9da_2588, 0x5981_c47e];
+pub const PLAIN: u32 = 0x44e2_1c90;
+pub const PONYTAIL_VARIANTS: [u32; 3] = [PLAIN, 0xc9da_2588, 0x5981_c47e];
 
 /// What is put in the lists, in order.
 const OFFERED: [u32; 5] = [OURS, STANDS[0].0, STANDS[1].0, STANDS[2].0, STANDS[3].0];
@@ -162,11 +162,11 @@ fn ours() -> impl Iterator<Item = u32> {
     OFFERED.into_iter().chain([MAKEUP])
 }
 
-type Options = unsafe extern "C" fn(*mut u8, u32, u32, u32) -> u64;
-type ToBeHad = unsafe extern "C" fn(u32, u32, u32, u32) -> u8;
+type Options = unsafe extern "win64" fn(*mut u8, u32, u32, u32) -> u64;
+type ToBeHad = unsafe extern "win64" fn(u32, u32, u32, u32) -> u8;
 
 /// In place of the one call of `OPTIONS`: the game's answer, with ours in it.
-unsafe extern "C" fn options(regs: *mut Regs) {
+unsafe extern "win64" fn options(regs: *mut Regs) {
     let regs = unsafe { &mut *regs };
     let (out, menu, part, sub) = (regs.rcx as usize, regs.rdx as u32, regs.r8 as u32, regs.r9 as u32);
     // SAFETY: the routine the call was to, with the call's own values.
@@ -233,7 +233,7 @@ unsafe extern "C" fn options(regs: *mut Regs) {
 unsafe fn price(item: u32, key: u32) -> usize {
     // SAFETY: the game's own routine, which only reads.
     unsafe {
-        let ask: unsafe extern "C" fn(u32, u32) -> usize = std::mem::transmute(BASE.load(Relaxed) + PRICE);
+        let ask: unsafe extern "win64" fn(u32, u32) -> usize = std::mem::transmute(BASE.load(Relaxed) + PRICE);
         ask(item, key)
     }
 }
@@ -324,7 +324,7 @@ fn texts_of(item: u32, mandy: impl FnOnce() -> bool) -> u32 {
 }
 
 /// Before the call that asks for a property.
-unsafe extern "C" fn property(regs: *mut Regs) {
+unsafe extern "win64" fn property(regs: *mut Regs) {
     let regs = unsafe { &mut *regs };
     let item = regs.rcx as u32;
     let told = measured(item, regs.rdx as u32, wears::mandy_played, hers_in_inventory);
@@ -334,7 +334,7 @@ unsafe extern "C" fn property(regs: *mut Regs) {
 }
 
 /// Before the call that asks for texts.
-unsafe extern "C" fn texts(regs: *mut Regs) {
+unsafe extern "win64" fn texts(regs: *mut Regs) {
     let regs = unsafe { &mut *regs };
     let item = regs.rcx as u32;
     let told = texts_of(item, wears::mandy_played);
@@ -344,7 +344,7 @@ unsafe extern "C" fn texts(regs: *mut Regs) {
 }
 
 /// Before the availability call: ours are always to be had.
-unsafe extern "C" fn to_be_had(regs: *mut Regs) {
+unsafe extern "win64" fn to_be_had(regs: *mut Regs) {
     let regs = unsafe { &mut *regs };
     let (item, place, story, kind) = (regs.rcx as u32, regs.rdx as u32, regs.r8 as u32, regs.r9 as u32);
     regs.rax = 0;
@@ -582,7 +582,7 @@ mod tests {
         static TABLE: OnceLock<usize> = OnceLock::new();
         const ONE: usize = 12;
         const HAS: [(u32, u32); 6] = [(FREE, 0), (FREE, 0), (SALON, 1), (SALON, 1), (0x0c43_02ce, 1), (SALON, 1)];
-        unsafe extern "C" fn ask(item: u32, key: u32) -> usize {
+        unsafe extern "win64" fn ask(item: u32, key: u32) -> usize {
             let Some(i) = ours().position(|o| o == item) else { return 0 };
             let at = TABLE.get().unwrap() + i * ONE * 4;
             if mem::u32(at) == Some(key) { at } else { 0 }
