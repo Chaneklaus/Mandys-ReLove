@@ -132,7 +132,7 @@ enum Shape {
     Hers,
     /// Lucia's muscle as it is: the fallback without the game's lists as expected.
     Lucias,
-    /// Untrained: only the skin's relief shows.
+    /// Untrained: the exercise piece gives no shape. Hers with the switch off, where no relief shows either.
     Relief,
 }
 /// Pieces that would tell a shape in the list itself: none.
@@ -508,8 +508,14 @@ unsafe extern "win64" fn shape_entered(regs: *mut Regs) {
     let (training, hips) = (ACTIVE.load(Relaxed), HIPS.load(Relaxed));
     // SAFETY: as above.
     let held = if training || hips { unsafe { worn_held(component) } } else { Held::default() };
-    let trained = training && held.trained();
-    let shape = if LISTS.load(Relaxed) { held.shape.unwrap_or(Shape::Hers) } else { Shape::Lucias };
+    let trained = (training || hips) && held.trained();
+    let shape = match LISTS.load(Relaxed) {
+        // 1.5.1, the switch off: the exercise piece is still in what the game puts on her, so it gives no shape and
+        // hers stays whole. Without this it gave Lucia's muscle.
+        _ if !training => Shape::Relief,
+        true => held.shape.unwrap_or(Shape::Hers),
+        false => Shape::Lucias,
+    };
     Marks::set(SHAPE_LUCIAS, trained && shape == Shape::Lucias);
     Marks::set(SHAPE_RELIEF, trained && shape == Shape::Relief);
     Marks::set(SHAPE_TRAINED, trained);
@@ -1608,7 +1614,7 @@ mod tests {
             assert_eq!(hips_of(&with(&[]), 0x20), hers);
             for m in MUSCLE {
                 assert_eq!(hips_of(&with(&[m, cargo]), 0x20), narrow);
-                assert_eq!(shape_marked(), training.then_some(Shape::Hers));
+                assert_eq!(shape_marked(), Some(if training { Shape::Hers } else { Shape::Relief }));
                 assert_eq!(hips_of(&with(&[cargo, m]), 0x20), narrow);
                 assert_eq!(hips_of(&with(&[m, high]), 0x20), hers);
             }
@@ -1643,6 +1649,45 @@ mod tests {
         assert!(hips_said(HIPS_OWN).contains("her own, 0.6"));
 
         set(false, false, false);
+    }
+
+    /// 1.5.1: with the switch off, a trained Lucia's piece gives Mandy no shape and none of hers gives way. With the
+    /// mod off, or on Lucia's own body, the piece gives its own as in the game.
+    #[test]
+    fn the_switch_off_leaves_her_own_body() {
+        let _held = SWITCHES.lock().unwrap_or_else(|e| e.into_inner());
+        let shaped = |pieces: &[u32]| {
+            let worn = worn_of(pieces);
+            let mut r = Regs { rcx: worn.component.as_ptr() as u64, ..regs() };
+            unsafe { shape_entered(&mut r) };
+        };
+        let hers = || MANDY_SHAPE.into_iter().chain(MANDY_WEIGHT).chain([MANDY_CALVES]);
+        ACTIVE.store(false, Relaxed);
+        for lists in [true, false] {
+            LISTS.store(lists, Relaxed);
+            for piece in MUSCLE.into_iter().chain(WEIGHT) {
+                HIPS.store(true, Relaxed);
+                shaped(&[MANDY_HEAD, MANDY_HIPS, MANDY_TORSO, piece, MANDY_LEGS]);
+                let l = lists_of(0x20);
+                assert_eq!(put_on(piece, &l), 0x100, "{piece:08x}");
+                assert!(hers().all(|p| put_on(p, &l) == 0));
+                assert!((0..5).all(|i| l.of(i).is_empty()));
+                // Lucia's own body, and the mod off.
+                shaped(&[LUCIA_TORSO, piece, LUCIA_LEGS]);
+                assert_eq!(put_on(piece, &l), 0);
+                HIPS.store(false, Relaxed);
+                shaped(&[MANDY_HEAD, MANDY_HIPS, MANDY_TORSO, piece, MANDY_LEGS]);
+                assert_eq!(put_on(piece, &l), 0);
+            }
+        }
+        // Turned on again: her own shape, grown.
+        ACTIVE.store(true, Relaxed);
+        LISTS.store(true, Relaxed);
+        shaped(&[MANDY_HEAD, MANDY_HIPS, MANDY_TORSO, LEVEL_4, MANDY_LEGS]);
+        let l = lists_of(0x20);
+        assert_eq!((put_on(LEVEL_4, &l), put_on(MANDY_SHAPE[0], &l)), (0x101, 0x100));
+        ACTIVE.store(false, Relaxed);
+        LISTS.store(false, Relaxed);
     }
 
     /// The marks' table: each thread its own slot, kept, and none shared.

@@ -26,6 +26,10 @@ It is based on [Mandy Love](https://github.com/Cosatal/Mandy-love) by Cosatal.
 
 If you own any of the material and have a concern, please open an issue.
 
+## New in 1.5.1
+
+- Fixed: with Training Shows off (`fitness = off`), Mandy could still look muscular if Lucia was trained. Now she keeps her own body. Thanks to alstarskyz for the report.
+
 ## New in 1.5.0
 
 - Added: support for the Leonida Outfitters mod. The hairstyles, make-up, eyebrows, nails and tattoos you pick there now show on Mandy. Options you only look at in its menu no longer mix with what she wears.
