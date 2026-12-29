@@ -2,8 +2,12 @@
 
 A story-friendly GTA VI mod: Mandy takes Lucia's place, dressed for each scene.
 
-> [!NOTE]
-> Want to play as another character instead of Mandy? Try [ReCast](https://github.com/Chaneklaus/ReCast) instead.
+> [!IMPORTANT]
+> **READ THIS**
+>
+> **Mandy's ReLove is discontinued.** Having both mods seems to be causing some confusion, so from now on i will only continue with [ReCast](https://github.com/Chaneklaus/ReCast). Mandy is one of its characters, so you can keep playing as her there. Version 1.5.1 stays here, but it will not get any more updates or fixes.
+>
+> PS: Fairplayer, your comment was right after all lmao.
 
 - Mandy's own face, body and facial animation, and her own way to stand, walk and run.
 - The game's exercise shows on her body: muscle and weight.
